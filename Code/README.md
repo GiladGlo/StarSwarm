@@ -48,6 +48,7 @@ Linux needs X11/GL dev packages: `sudo apt install libx11-dev libxcursor-dev lib
 cmake -B build-bot -DSTARSWARM_BOT=ON
 cmake --build build-bot --config Release
 build-bot\Release\starswarm.exe --bot 40 1      # 40 games, seeds 1..40 (optional 3rd number: start stage)
+build-bot\Release\starswarm.exe --watch 7       # watch one game (seed 7) at normal speed, with sound (optional 2nd number: start stage)
 ```
 It writes `bot_summary.txt`, `bot_runs.csv` and `bot_stages.csv` to the current folder, plus `bot_stuck.txt` and a screenshot for any wave still unfinished 60 s after only two enemies were left. See `bot.h` for how it plays.
 
