@@ -12,6 +12,18 @@ This branch introduces a first visual modernization pass for the existing proced
 
 Gameplay rules, weapon hitboxes, enemy patterns and balance are unchanged. New per-frame visual effects do not consume gameplay random numbers. The existing content hash invalidates the generated asset cache automatically.
 
+## Player interceptor and Void Manta redesign
+
+The second pass replaces the fighter's geometry with a layered interceptor: swept armor blades, forward canards, integrated rail cannons, twin engine cowls, flush glass canopy and cyan structural lighting. Its nine bank poses replace the original five. Gun, exhaust and navigation effects align to the new model; gameplay hitboxes and movement remain unchanged.
+
+The Void Manta now has chitin plates, gill lights, a split tail, a luminous eye, and continuous membranes that deform along a travelling wave. Its 16-frame animation is used consistently in gameplay, the roster and the animated title. Other creatures retain their original frame counts. The additional uncompressed texture pixels total about 3.6 MiB before mipmaps; asset-cache generation settings include the new frame counts.
+
+Bank angles are now thread-local so concurrent startup workers cannot corrupt one another's generated textures. A procedural art tool checks concurrent bank generation against sequential output and checks the Manta's loop seam and wing deformation. All checks pass. Regular Windows Release builds and wave, title and boss screenshots pass, including a regenerated cache followed by cached launches. Android remains unverified.
+
+Enable `STARSWARM_ART_PREVIEW=ON` when configuring CMake to build `fleet-preview`. Run `fleet-preview --verify` for the asset checks, or `fleet-preview fleet-study.png` to export a sheet of the actual game models.
+
+![Redesigned interceptor and animated Void Manta](fleet-study.png)
+
 ## Review
 
 Build with the usual CMake instructions in `Code/README.md`. Desktop previews can use the existing self-test options:

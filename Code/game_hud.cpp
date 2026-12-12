@@ -244,7 +244,7 @@ void Game::drawRosterShapes() {
         DrawLineEx({ 44, ROSTER_Y - 24 + row * ROSTER_DY },
                    { 556, ROSTER_Y - 24 + row * ROSTER_DY }, 1, Color{ 65, 101, 126, 40 });
     for (int k = 0; k < 7; ++k)
-        drawMonster(gfx.mon[roster()[k].mon], Gfx::MON_FRAMES, time * 0.8f + k * 0.13f, rosterCell(k), ROSTER_ICON, 0);
+        drawMonster(gfx.mon[roster()[k].mon], Gfx::monsterFrames(roster()[k].mon), time * 0.8f + k * 0.13f, rosterCell(k), ROSTER_ICON, 0);
     // BOSS cell: all ten bosses in turn, cross-fading, each with a glow in its core colour
     int bi, bn; float xf; rosterBossState(bi, bn, xf);
     Vector2 bc = rosterCell(7); float pl = 0.7f + 0.3f * sinf(time * 4), bs = ROSTER_ICON * 1.3f;

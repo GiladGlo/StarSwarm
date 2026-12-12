@@ -105,12 +105,15 @@ inline std::vector<Vector2> buildPath(const std::vector<Vector2>& ctrl) {
 //  Rendered ship textures (generated at startup by sprites.h)
 // ----------------------------------------------------------------------------
 struct Gfx {
-    Texture2D playerRoll[5]{};                         // banked frames: -30 -15 0 +15 +30 degrees
+    static constexpr int PLAYER_FRAMES = 9, PLAYER_CENTER = PLAYER_FRAMES / 2;
+    static constexpr float PLAYER_ROLL_STEP = 60.0f / (PLAYER_FRAMES - 1);
+    Texture2D playerRoll[PLAYER_FRAMES]{};              // -30..+30 degrees, in 7.5-degree steps
     Texture2D player{}, glow{}, nebula{};
-    // Space-monster enemies: MON_FRAMES-frame looping animations, rendered in parallel at startup
+    // Space-monster loops: 8 frames normally, 16 for the articulated Manta.
     enum MonKind { MON_URCHIN, MON_MANTA, MON_JELLY, MON_JELLY_HIT, MON_IMP, MON_BRUTE, MON_LEVIATHAN, MON_SPAWN, MON_COUNT };
-    static constexpr int MON_FRAMES = 8, MON_N = 256;
-    Texture2D mon[MON_COUNT][MON_FRAMES]{};
+    static constexpr int MON_FRAMES = 8, MANTA_FRAMES = 16, MON_N = 256;
+    static constexpr int monsterFrames(int kind) { return kind == MON_MANTA ? MANTA_FRAMES : MON_FRAMES; }
+    Texture2D mon[MON_COUNT][MANTA_FRAMES]{};
     static constexpr int BOSS_N = 512;
     Texture2D meteor[7]{};                             // 3D tumble atlases (m3d); [6] = volatile rock
     Texture2D courier[2]{};                            // [1] = armour blown off
@@ -129,8 +132,9 @@ struct Gfx {
     }
     // (filled in by the startup loader: generated on first run, then from the cache)
     void unload() {
-        for (int i : { 0, 1, 3, 4 }) UnloadTexture(playerRoll[i]);
-        for (auto& row : mon) for (auto& t : row) UnloadTexture(t);
+        for (int i = 0; i < PLAYER_FRAMES; ++i) if (i != PLAYER_CENTER) UnloadTexture(playerRoll[i]);
+        for (int k = 0; k < MON_COUNT; ++k)
+            for (int f = 0; f < monsterFrames(k); ++f) UnloadTexture(mon[k][f]);
         for (Texture2D* t : { &player, &glow, &nebula })
             UnloadTexture(*t);
         for (int i = 0; i < 10; ++i) if (bossLoaded[i]) UnloadTexture(bossTex[i]);

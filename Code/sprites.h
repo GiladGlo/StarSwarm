@@ -79,7 +79,7 @@ struct Part {
 
 struct Surf { Vector3 col{ 0, 0, 0 }; float h = 0, a = 0, emis = 0, gloss = 0, metal = 0; };
 
-inline float g_roll = 0;
+inline thread_local float g_roll = 0;   // startup workers render independent bank angles
 inline thread_local Image* g_imgOut = nullptr;   // when set, render() hands back the CPU image instead of a texture (worker threads)   // radians: renders the sprite banked about its long (y) axis
 inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0.45f, 0.65f, 1.f },
                         std::vector<unsigned char>* maskOut = nullptr, bool hd = false) {
@@ -227,124 +227,117 @@ inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0
 // Coordinates: unit square [-1,1]^2, +y is DOWN on screen.
 // Player faces UP (nose at -y). Enemies face DOWN (head at +y).
 
-inline Texture2D playerShip(int N, float rollDeg = 0) {   // detailed fighter; rollDeg renders it banked
+inline Texture2D playerShip(int N, float rollDeg = 0) {
+    // A compact interceptor: layered ceramic blades over a dark titanium frame.
+    // Hardpoints retain the original positions used by live engine and gun FX.
     g_roll = rollDeg * DEG2RAD;
-    Vector3 hull = rgb(205, 222, 232), hull2 = rgb(115, 143, 163), red = rgb(225, 151, 63), blue = rgb(28, 156, 190),
-            gun = rgb(48, 65, 83), dark = rgb(17, 29, 43);
+    const Vector3 pearl = rgb(198, 219, 228), titanium = rgb(63, 89, 111),
+                  carbon = rgb(15, 30, 44), cyan = rgb(35, 204, 229), brass = rgb(232, 166, 78);
     std::vector<Part> P;
-    auto seam = [](Vector3& c, float& h, float k = 0.55f) { h -= 0.02f; c = Vector3Scale(c, k); };
-    // swept wings: panels, flaps, leading-edge strip, stripes, chevrons, vents
-    P.push_back({ [](Vector2 p) { Vector2 q = M(p); return sdPoly(q, { { 0.08f, -0.15f }, { 0.86f, 0.36f }, { 0.9f, 0.58f },
-                                                                       { 0.74f, 0.62f }, { 0.08f, 0.48f } }) - 0.02f; },
-                  hull, 0.10f, 0.12f, 0.10f, 0.55f, 0.6f, 0, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      Vector2 q = M(p); float ax = q.x;
-                      float lead = (q.y + 0.15f) - (ax - 0.08f) * (0.51f / 0.78f);   // distance-ish behind the leading edge
-                      if (ax > 0.6f) c = red;
-                      if (fabsf(ax - 0.44f) < 0.035f) c = blue;
-                      if (fabsf(ax - 0.44f) < 0.035f && fabsf(ax - 0.44f) > 0.026f) c = Vector3Scale(blue, 0.6f);
-                      if (lead < 0.06f && ax < 0.6f) c = Vector3Scale(hull2, 0.95f);                // leading-edge strip
-                      if (fabsf(lead - 0.06f) < 0.005f && ax < 0.6f) seam(c, h);
-                      // panel lines
-                      if (fabsf(ax - 0.28f) < 0.006f || fabsf(p.y - 0.30f + ax * 0.3f) < 0.005f) seam(c, h);
-                      if (fabsf(ax - 0.62f) < 0.005f) seam(c, h, 0.6f);
-                      // trailing-edge flaps
-                      if (q.y > 0.4f + (ax - 0.08f) * 0.12f && ax > 0.3f && ax < 0.72f) {
-                          c = Vector3Scale(c, 0.9f);
-                          if (fabsf(ax - 0.51f) < 0.005f) seam(c, h);
-                      }
-                      if (fabsf(q.y - (0.4f + (ax - 0.08f) * 0.12f)) < 0.005f && ax > 0.3f && ax < 0.72f) seam(c, h);
-                      // hazard chevrons near the root
-                      if (ax > 0.12f && ax < 0.24f && q.y > 0.05f && q.y < 0.2f) {
-                          float v = (q.y + ax * 0.6f) * 22; if (v - floorf(v) < 0.5f) c = mix(c, rgb(240, 190, 40), 0.85f); }
-                      // intake vents
-                      if (ax > 0.31f && ax < 0.4f && q.y > 0.12f && q.y < 0.3f) {
-                          float v = q.y * 60; c = Vector3Scale(c, 0.6f); if (v - floorf(v) < 0.45f) { c = dark; h -= 0.012f; } }
-                      // dust / wear
-                      c = Vector3Scale(c, 0.93f + 0.1f * fbm({ p.x * 14, p.y * 14 }, 3));
-                      if (d > -0.015f) c = Vector3Scale(c, 0.82f);
-                      (void)e;
-                  } });
-    // wing-tip missile pods with three missiles each
-    P.push_back({ [](Vector2 p) { return sdCapsule(M(p), { 0.82f, 0.05f }, { 0.82f, 0.62f }, 0.035f, 0.06f); },
-                  red, 0.22f, 0.14f, 0.06f, 0.7f, 0.8f, 0, 1,
-                  [=](Vector2 p, float, Vector3& c, float& h, float& e) {
-                      Vector2 q = M(p);
-                      if (q.y < 0.14f) { c = rgb(235, 235, 240); if (q.y < 0.09f) c = rgb(60, 60, 70); }     // seeker heads
-                      if (fabsf(q.y - 0.3f) < 0.006f || fabsf(q.y - 0.46f) < 0.006f) seam(c, h, 0.5f);
-                      if (q.y > 0.56f) { c = dark; }
-                      (void)e;
-                  } });
-    // cannons with cooling rings and muzzle
-    P.push_back({ [](Vector2 p) { return sdCapsule(M(p), { 0.5f, -0.38f }, { 0.5f, 0.2f }, 0.022f, 0.04f); },
-                  gun, 0.2f, 0.08f, 0.04f, 0.9f, 0.8f, 0, 1,
-                  [=](Vector2 p, float, Vector3& c, float& h, float&) {
-                      float r = p.y * 40; if (p.y < -0.05f && r - floorf(r) < 0.25f) seam(c, h, 0.5f);
-                      if (p.y < -0.36f) c = rgb(20, 20, 26);
-                  } });
-    // twin engine nacelles: intakes, ribbing, heat-tinted rear
-    P.push_back({ [](Vector2 p) { return sdCapsule(M(p), { 0.24f, 0.05f }, { 0.24f, 0.74f }, 0.09f, 0.13f); },
-                  gun, 0.22f, 0.2f, 0.12f, 0.85f, 0.7f, 0, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      Vector2 q = M(p);
-                      if (q.y < 0.12f) { c = dark; h -= 0.02f; if (fabsf(q.x - 0.24f) < 0.008f) c = gun; }  // intake mouth
-                      float f = q.y * 16 - floorf(q.y * 16);
-                      if (f < 0.15f && q.y > 0.3f) seam(c, h);
-                      c = mix(c, rgb(95, 80, 140), 0.5f * sstep(0.5f, 0.74f, q.y));                       // heat tint
-                      if (fabsf(q.x - 0.24f) < 0.01f && q.y > 0.15f && q.y < 0.5f) c = Vector3Scale(c, 1.25f);  // spine highlight
-                      if (d > -0.012f) c = Vector3Scale(c, 1.15f);
-                      (void)e;
-                  } });
-    // engine nozzles: petals + hot core
-    P.push_back({ [](Vector2 p) { return sdEllipse(M(p), { 0.24f, 0.78f }, { 0.10f, 0.06f }); },
-                  rgb(120, 200, 255), 0.25f, 0.05f, 0.04f, 0.0f, 0.3f, 1.4f, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      Vector2 q = M(p); float r = sat(-d / 0.05f);
-                      c = mix(rgb(60, 110, 200), rgb(235, 248, 255), r * r); e = 0.6f + 1.4f * r;
-                      float a = atan2f(q.y - 0.78f, q.x - 0.24f);
-                      if (r < 0.35f && fabsf(sinf(a * 8)) < 0.3f) { c = rgb(70, 74, 90); e = 0; h += 0.01f; }   // nozzle petals
-                  } });
-    // fuselage: nose cone, spine, panel lines, intake grille, sensor bumps, stripes
-    P.push_back({ [](Vector2 p) { return sdCapsule(p, { 0, -0.86f }, { 0, 0.66f }, 0.05f, 0.17f); },
-                  hull, 0.28f, 0.32f, 0.16f, 0.5f, 0.85f, 0, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      float ax = fabsf(p.x);
-                      if (ax < 0.03f && p.y > 0.0f && p.y < 0.6f) c = red;
-                      if (ax < 0.03f && ax > 0.022f && p.y > 0.0f && p.y < 0.6f) c = Vector3Scale(red, 0.6f);
-                      if (p.y < -0.72f) c = red;
-                      if (fabsf(p.y + 0.72f) < 0.006f) seam(c, h, 0.4f);
-                      if (p.y < -0.78f && ax < 0.012f) c = rgb(240, 240, 245);                         // pitot tip
-                      for (float ly : { 0.08f, 0.38f, -0.52f }) if (fabsf(p.y - ly) < 0.006f) seam(c, h, 0.5f);
-                      if (fabsf(ax - 0.09f) < 0.005f && p.y > -0.5f && p.y < 0.55f) seam(c, h, 0.65f);  // longitudinal panel seams
-                      // dorsal intake grille behind the canopy
-                      if (p.y > -0.02f && p.y < 0.06f && ax < 0.07f && ax > 0.035f) {
-                          float v = p.y * 120; c = dark; if (v - floorf(v) < 0.4f) c = gun; h -= 0.01f; }
-                      // sensor bumps
-                      for (float sy : { 0.2f, 0.27f }) { float dd = sqrtf((ax - 0.06f) * (ax - 0.06f) + (p.y - sy) * (p.y - sy));
-                          if (dd < 0.018f) { h += 0.015f * (1 - dd / 0.018f); c = Vector3Scale(hull2, 0.9f); } }
-                      // squadron chevron on the nose
-                      if (p.y > -0.68f && p.y < -0.6f) { float v = (p.y + ax * 0.8f) * 30; if (v - floorf(v) < 0.45f) c = blue; }
-                      c = Vector3Scale(c, 0.94f + 0.09f * fbm({ p.x * 16, p.y * 16 }, 3));
-                      if (p.y > 0.45f) c = Vector3Scale(c, 1 - 0.3f * sstep(0.45f, 0.66f, p.y));       // exhaust soot
-                      (void)d; (void)e;
-                  } });
-    // canopy: framed glass with reflection and a pilot silhouette
-    P.push_back({ [](Vector2 p) { return sdEllipse(p, { 0, -0.28f }, { 0.075f, 0.22f }); },
-                  rgb(25, 70, 150), 0.55f, 0.18f, 0.08f, 0.2f, 1.0f, 0.15f, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      if (d > -0.012f) { c = rgb(60, 64, 76); e = 0; return; }                         // frame
-                      if (fabsf(p.y + 0.3f) < 0.006f) { c = rgb(60, 64, 76); e = 0; return; }          // canopy bow
-                      float hy = sqrtf(p.x * p.x * 1.8f + (p.y + 0.22f) * (p.y + 0.22f));
-                      if (hy < 0.035f) { c = mix(rgb(20, 22, 30), rgb(230, 230, 235), sstep(0.03f, 0.0f, hy) * 0.3f); e = 0; } // helmet
-                      c = mix(c, rgb(170, 220, 255), 0.6f * sstep(-0.32f, -0.44f, p.y) * (p.x < 0.01f));     // sky reflection
-                      if (p.x > 0.03f) c = Vector3Scale(c, 0.8f);
-                      (void)h;
-                  } });
-    Texture2D t = render(N, P, { 0.45f, 0.65f, 1.f }, nullptr, true);
+    // Structural wing below the separate armor plates; the gaps expose the frame.
+    P.push_back({ [](Vector2 p) { return sdPoly(M(p), {
+        { 0.10f, -0.43f }, { 0.48f, -0.10f }, { 0.90f, 0.20f }, { 0.88f, 0.52f },
+        { 0.62f, 0.43f }, { 0.32f, 0.60f }, { 0.10f, 0.39f } }); },
+        carbon, 0.08f, 0.10f, 0.035f, 0.7f, 0.65f, 0, 1,
+        [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
+            Vector2 q = M(p);
+            float rib = fabsf(sinf((q.y - q.x * 0.55f) * 72));
+            c = mix(carbon, titanium, rib * 0.35f);
+            h += 0.008f * rib;
+            if (d > -0.015f) { c = cyan; e = 0.35f; }
+        } });
+    // Forward canards: a second level of geometry, readable even at game scale.
+    P.push_back({ [](Vector2 p) { return sdPoly(M(p), {
+        { 0.11f, -0.64f }, { 0.40f, -0.34f }, { 0.39f, -0.20f }, { 0.12f, -0.32f } }); },
+        pearl, 0.19f, 0.07f, 0.035f, 0.45f, 0.7f, 0, 1,
+        [=](Vector2 p, float d, Vector3& c, float&, float& e) {
+            Vector2 q = M(p);
+            if (q.y > -0.29f) c = titanium;
+            if (d > -0.012f && q.y < -0.33f) { c = cyan; e = 0.4f; }
+        } });
+    // Main armor blades. An interrupted trailing edge produces a distinctive silhouette.
+    P.push_back({ [](Vector2 p) { return sdPoly(M(p), {
+        { 0.20f, -0.25f }, { 0.47f, -0.04f }, { 0.85f, 0.23f }, { 0.82f, 0.40f },
+        { 0.58f, 0.30f }, { 0.34f, 0.48f }, { 0.20f, 0.30f } }); },
+        pearl, 0.18f, 0.14f, 0.045f, 0.45f, 0.73f, 0, 1,
+        [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
+            Vector2 q = M(p);
+            float lead = q.y - (q.x * 0.72f - 0.39f);
+            c = mix(pearl, titanium, sstep(0.12f, 0.30f, lead) * 0.7f);
+            if (fabsf(q.x - 0.48f) < 0.009f || fabsf(lead - 0.13f) < 0.006f) {
+                c = carbon; h -= 0.023f;
+            }
+            if (q.x > 0.64f && q.x < 0.73f) c = brass;
+            if (lead < 0.038f) { c = cyan; e = 0.48f; }
+            // Sparse service markings and flush fasteners, rather than visual noise.
+            float bolt = sdCircle(q, { 0.36f, 0.17f }, 0.014f);
+            if (bolt < 0) { c = titanium; h -= 0.012f; }
+            if (q.x > 0.34f && q.x < 0.40f && q.y > 0.27f && q.y < 0.32f)
+                c = mix(c, carbon, 0.75f);
+            c = Vector3Scale(c, 0.97f + 0.05f * fbm({ p.x * 25, p.y * 25 }, 2));
+            if (d > -0.007f) c = mix(c, pearl, 0.4f);
+        } });
+    // Integrated rail cannons, at the live muzzle positions x=+/-12.5, y=-10.
+    P.push_back({ [](Vector2 p) { return sdCapsule(M(p), { 0.50f, -0.38f }, { 0.50f, 0.25f }, 0.026f, 0.048f); },
+        titanium, 0.28f, 0.07f, 0.035f, 0.85f, 0.8f, 0, 1,
+        [=](Vector2 p, float, Vector3& c, float& h, float& e) {
+            Vector2 q = M(p);
+            if (q.y < -0.29f) c = carbon;
+            if (fabsf(q.x - 0.5f) < 0.009f && q.y > -0.25f) { c = cyan; e = 0.65f; }
+            if (q.y > -0.16f && q.y < 0.16f && fabsf(sinf(q.y * 65)) < 0.3f) h -= 0.015f;
+        } });
+    // Twin nacelles: dark intake, raised ceramic cowl, heat-treated exhaust collar.
+    P.push_back({ [](Vector2 p) { return sdCapsule(M(p), { 0.24f, 0.09f }, { 0.24f, 0.71f }, 0.11f, 0.10f); },
+        titanium, 0.25f, 0.17f, 0.06f, 0.8f, 0.75f, 0, 1,
+        [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
+            Vector2 q = M(p);
+            float side = fabsf(q.x - 0.24f);
+            if (q.y < 0.18f) { c = carbon; h -= 0.035f; }
+            else if (q.y < 0.54f && side < 0.055f) { c = pearl; h += 0.04f; }
+            else if (q.y > 0.58f) {
+                c = mix(titanium, rgb(104, 78, 128), 0.6f);
+                if (fabsf(sinf(q.y * 100)) < 0.4f) { c = carbon; h -= 0.02f; }
+            }
+            if (side > 0.07f && side < 0.085f && q.y > 0.2f && q.y < 0.55f) { c = cyan; e = 0.8f; }
+            if (d > -0.01f) c = mix(c, pearl, 0.35f);
+        } });
+    P.push_back({ [](Vector2 p) { return sdEllipse(M(p), { 0.24f, 0.78f }, { 0.095f, 0.052f }); },
+        cyan, 0.29f, 0.04f, 0.025f, 0.25f, 0.8f, 1.0f, 1,
+        [=](Vector2, float d, Vector3& c, float&, float& e) {
+            float core = sat(-d / 0.04f);
+            c = mix(rgb(20, 127, 189), rgb(191, 247, 255), core);
+            e = 0.5f + 1.2f * core;
+        } });
+    // Spear fuselage. Broad facets carry the lighting instead of dense panel lines.
+    P.push_back({ [](Vector2 p) { return sdPoly(p, {
+        { 0, -0.94f }, { 0.10f, -0.62f }, { 0.18f, -0.26f },
+        { 0.19f, 0.29f }, { 0.10f, 0.65f }, { 0, 0.70f },
+        { -0.10f, 0.65f }, { -0.19f, 0.29f }, { -0.18f, -0.26f }, { -0.10f, -0.62f } }); },
+        pearl, 0.36f, 0.27f, 0.12f, 0.35f, 0.78f, 0, 1,
+        [=](Vector2 p, float, Vector3& c, float& h, float& e) {
+            float ax = fabsf(p.x);
+            if (ax > 0.11f) c = titanium;
+            if (p.y > 0.16f && ax < 0.055f) { c = carbon; h -= 0.045f; }
+            if (p.y > 0.2f && p.y < 0.52f && ax < 0.014f) { c = cyan; e = 0.55f; }
+            if (p.y < -0.70f) c = brass;
+            if (fabsf(p.y + 0.57f) < 0.009f) { c = carbon; h -= 0.015f; }
+            // A pair of amber identification bars on the rear fairing.
+            if (p.y > 0.10f && p.y < 0.14f && ax > 0.065f && ax < 0.14f) c = brass;
+        } });
+    // Flush, elongated canopy with a curved blue reflection and visible internal depth.
+    P.push_back({ [](Vector2 p) { return sdEllipse(p, { 0, -0.26f }, { 0.085f, 0.26f }); },
+        rgb(12, 47, 72), 0.60f, 0.16f, 0.045f, 0.18f, 0.95f, 0.08f, 1,
+        [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
+            if (d > -0.012f) { c = titanium; e = 0; return; }
+            float reflect = expf(-powf((p.x + 0.032f + p.y * 0.06f) / 0.022f, 2));
+            c = mix(rgb(7, 24, 44), rgb(67, 175, 204), reflect * 0.85f);
+            if (sdEllipse(p, { 0.008f, -0.19f }, { 0.028f, 0.043f }) < 0) { c = rgb(12, 21, 32); h -= 0.02f; }
+            if (p.y < -0.37f) { c = mix(c, rgb(170, 233, 245), 0.24f); e = 0.12f; }
+        } });
+    Texture2D t = render(N, P, rgb(87, 196, 224), nullptr, true);
     g_roll = 0;
     return t;
 }
-
 inline Texture2D bee(int N, int frame) {
     Vector3 yel = rgb(250, 196, 30), dark = rgb(38, 30, 28), thor = rgb(60, 72, 150);
     std::vector<Part> P;

@@ -80,6 +80,13 @@ add_custom_target(contenthash ALL
 add_dependencies(starswarm contenthash)
 target_include_directories(starswarm PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
+option(STARSWARM_ART_PREVIEW "Build the procedural fleet art review tool" OFF)
+if(STARSWARM_ART_PREVIEW AND NOT ANDROID)
+  add_executable(fleet-preview tools/fleet-preview.cpp)
+  target_include_directories(fleet-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(fleet-preview PRIVATE raylib)
+endif()
+
 if(WIN32)
   target_sources(starswarm PRIVATE starswarm.rc)   # exe + window icon (starswarm.ico)
   # No console window in Release builds on Windows

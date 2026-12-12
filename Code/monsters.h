@@ -1,5 +1,5 @@
 // monsters.h - space-monster enemies (regular waves). Procedural SDF parts rendered by spr::render (HD lighting).
-// Each monster is rendered as an 8-frame looping animation (ph = 0..1) and cross-faded at runtime.
+// Monsters use 8-frame loops, or 16 for the Manta (ph = 0..1), cross-faded at runtime.
 // Enemies face DOWN (+y = toward the player). ph = animation phase 0..1 (loops seamlessly).
 #pragma once
 namespace spr {
@@ -80,55 +80,100 @@ inline Texture2D novaUrchin(int N, float ph) {
 // ================================= BUTTERFLY  ->  VOID MANTA =====================================
 // Star-speckled manta with crescent horn tips, perforated wings and a toothed maw; wings beat.
 inline Texture2D voidManta(int N, float ph) {
-    Vector3 skin = rgb(52, 40, 120), edge = rgb(120, 190, 255), maw = rgb(200, 90, 255), tooth = rgb(235, 220, 255);
-    float wb = 0.5f - 0.5f * cosf(ph * 2 * PI), up = -0.14f * wb, span = 0.96f - 0.07f * wb;   // wing beat
-    auto wing = [=](Vector2 p) {
+    // A bioluminescent predator: overlapping chitin, translucent flight membranes,
+    // and a travelling wing deformation instead of rigid whole-wing scaling.
+    const Vector3 shell = rgb(50, 46, 98), abyss = rgb(14, 24, 51),
+                  violet = rgb(115, 71, 162), vein = rgb(71, 211, 220), coral = rgb(250, 94, 157);
+    const float cycle = ph * 2 * PI;
+    auto membranePoint = [=](Vector2 p) {
         Vector2 q = M(p);
-        float d = sdPoly(q, { { 0.08f, -0.22f }, { 0.45f, -0.32f + up * 0.5f }, { span, -0.62f + up }, { span - 0.12f, -0.36f + up },
-                              { 0.62f, -0.02f + up * 0.4f }, { 0.36f, 0.22f }, { 0.12f, 0.36f } }) - 0.02f;
-        float horn = std::max(sdCircle(q, { span - 0.22f, -0.42f + up }, 0.24f), -sdCircle(q, { span - 0.34f, -0.36f + up }, 0.22f));   // crescent tip
-        d = std::min(d, horn);
-        for (Vector2 h : { Vector2{ 0.42f, -0.1f }, Vector2{ 0.58f, -0.24f }, Vector2{ 0.3f, 0.08f }, Vector2{ 0.7f, -0.4f } })   // perforations
-            d = std::max(d, -sdEllipse(q, { h.x, h.y + up * 0.4f * (h.x / 0.7f) }, { 0.055f, 0.032f }, 25));
-        return d; };
+        q.y -= 0.16f * sinf(cycle - q.x * 2.8f) * powf(sat(q.x), 0.85f);
+        return q;
+    };
+    auto wing = [=](Vector2 p) {
+        Vector2 q = membranePoint(p);
+        return sdPoly(q, { { 0.08f, -0.19f }, { 0.41f, -0.30f }, { 0.90f, -0.51f },
+                           { 0.84f, -0.14f }, { 0.65f, 0.12f }, { 0.42f, 0.24f }, { 0.12f, 0.33f } }) - 0.022f;
+    };
     std::vector<Part> P;
-    P.push_back({ wing, skin, 0.1f, 0.16f, 0.12f, 0.2f, 0.8f, 0, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      Vector2 q = M(p);
-                      c = mix(skin, rgb(24, 18, 60), 0.5f * fbm({ p.x * 6, p.y * 6 }, 4));
-                      // vein ridges radiating from the body
-                      float v = fabsf(sinf(atan2f(q.y + 0.2f, q.x) * 9));
-                      if (v < 0.08f) { h += 0.015f; c = mix(c, edge, 0.35f); }
-                      cosmicSpeckle(p, c, e);
-                      float rim = sstep(-0.06f, 0.0f, d);                                   // luminous edges
-                      c = mix(c, edge, rim * 0.6f); e = std::max(e, rim * 0.45f);
-                  } });
-    // body ridge
-    P.push_back({ [=](Vector2 p) { return smin(sdEllipse(p, { 0, -0.02f }, { 0.2f, 0.44f }), sdPoly(M(p), { { 0, -0.62f }, { 0.06f, -0.3f }, { 0, -0.3f } }), 0.05f); },
-                  rgb(70, 60, 160), 0.22f, 0.22f, 0.12f, 0.2f, 0.85f, 0, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      Vector2 q = M(p);
-                      c = mix(rgb(90, 80, 190), rgb(40, 30, 100), sstep(0.0f, 0.18f, q.x));
-                      if (q.x < 0.012f && p.y < 0.1f) { c = edge; e = 0.45f; }                  // glowing spine
-                      if (fabsf(q.x - 0.1f) < 0.01f && p.y < 0.2f) { c = Vector3Scale(c, 0.5f); h -= 0.01f; }
-                      cosmicSpeckle(p, c, e, 0.975f, 80);
-                      if (d > -0.02f) c = mix(c, edge, 0.4f);
-                  } });
-    // maw
-    P.push_back({ [=](Vector2 p) { return sdEllipse(p, { 0, 0.22f }, { 0.13f, 0.17f + 0.035f * wb }); },
-                  maw, 0.4f, 0.05f, 0.04f, 0.1f, 0.9f, 0, 1,
-                  [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
-                      Vector2 q{ p.x, p.y - 0.22f };
-                      float edgeD = -d;
-                      float side = fabsf(q.x) / 0.13f;
-                      float f = (q.y + 0.2f) * 22; f -= floorf(f);
-                      float tl = (1 - fabsf(f - 0.5f) * 2) * 0.05f;
-                      if (edgeD < tl + 0.008f) { c = tooth; e = 0.15f; h += 0.02f; }             // teeth lining the maw
-                      else { float g = 1 - side; c = mix(rgb(70, 10, 110), maw, g); e = 0.4f + 1.4f * g * g; h -= 0.03f; }
-                  } });
-    return render(N, P, rgb(110, 130, 230), nullptr, true);
+    // Long split tail follows a delayed phase, underneath the armored thorax.
+    for (float side : { -1.0f, 1.0f }) {
+        P.push_back({ [=](Vector2 p) { return sdTentacle(p, { side * 0.07f, -0.16f }, { side * 0.22f, -1 },
+                         0.62f, 0.035f, 0.007f, 0.04f, 4.5f, cycle - 0.8f, side * 0.025f); },
+            abyss, 0.12f, 0.045f, 0.025f, 0.2f, 0.78f, 0, 1,
+            [=](Vector2 p, float d, Vector3& c, float&, float& e) {
+                c = mix(shell, vein, sstep(-0.45f, -0.80f, p.y));
+                if (d > -0.007f) { c = vein; e = 0.3f; }
+            } });
+    }
+    // A thin membrane with shadowed cells and directional iridescence.
+    P.push_back({ wing, shell, 0.10f, 0.14f, 0.08f, 0.12f, 0.88f, 0, 0.96f,
+        [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
+            Vector2 q = membranePoint(p);
+            float a = atan2f(q.y + 0.20f, q.x + 0.02f);
+            float rib = fabsf(sinf(a * 8 + q.x * 2.5f));
+            float cells = fbm({ q.x * 13 + 7, q.y * 19 }, 3);
+            c = mix(abyss, violet, 0.32f + cells * 0.65f);
+            c = mix(c, rgb(50, 124, 145), sat(q.x - q.y) * 0.30f);
+            h += 0.025f * (1 - rib) + 0.02f * sinf(q.x * PI);
+            // Taper the ribs: structure at the shoulder, fine capillaries at the tip.
+            if (rib < 0.10f) {
+                float light = 1 - rib / 0.10f;
+                c = mix(c, vein, light * 0.65f);
+                e = 0.22f * light;
+            }
+            if (d > -0.024f) { c = mix(vein, rgb(145, 148, 239), sat(q.x)); e = 0.4f; }
+            // Subtle bright organelles, fewer and larger than the old star speckles.
+            float dots = sinf(q.x * 35 + q.y * 8) * sinf(q.y * 48);
+            if (dots > 0.93f && q.x > 0.36f) { c = vein; e = 0.8f; }
+        } });
+    // Raised leading-edge cartilage articulates with the membrane.
+    P.push_back({ [=](Vector2 p) {
+        Vector2 q = membranePoint(p);
+        return std::min(sdCapsule(q, { 0.11f, -0.17f }, { 0.43f, -0.28f }, 0.045f, 0.034f),
+                        sdCapsule(q, { 0.43f, -0.28f }, { 0.90f, -0.51f }, 0.034f, 0.008f)); },
+        shell, 0.22f, 0.07f, 0.035f, 0.25f, 0.8f, 0, 1,
+        [=](Vector2 p, float d, Vector3& c, float&, float& e) {
+            Vector2 q = membranePoint(p);
+            c = mix(shell, rgb(135, 139, 186), sat(q.x));
+            if (d > -0.008f) { c = vein; e = 0.28f; }
+        } });
+    // Layered dorsal plates create broad facets with deep seams between them.
+    for (int i = 0; i < 4; ++i) {
+        float y = -0.24f + i * 0.125f, width = 0.17f - 0.018f * fabsf(i - 1.0f);
+        P.push_back({ [=](Vector2 p) { return sdEllipse(p, { 0, y }, { width, 0.14f }); },
+            shell, 0.25f + i * 0.018f, 0.20f, 0.075f, 0.28f, 0.88f, 0, 1,
+            [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
+                float ax = fabsf(p.x);
+                c = mix(violet, abyss, sstep(0, width, ax));
+                c = mix(c, rgb(81, 143, 160), 0.18f * (1 + sinf(p.y * 16 + ax * 9)));
+                if (d > -0.015f) { c = mix(shell, vein, 0.45f); h -= 0.012f; }
+                if (ax < 0.012f && p.y < y + 0.02f) { c = vein; e = 0.55f; }
+            } });
+    }
+    // Gill lights breathe as a wave travels down the thorax.
+    P.push_back({ [](Vector2 p) { return sdEllipse(M(p), { 0.15f, 0.04f }, { 0.065f, 0.16f }, -20); },
+        abyss, 0.38f, 0.05f, 0.03f, 0.15f, 0.7f, 0, 1,
+        [=](Vector2 p, float, Vector3& c, float&, float& e) {
+            float stripe = fabsf(sinf((p.y + fabsf(p.x) * 0.5f) * 55));
+            if (stripe < 0.30f) {
+                c = vein; e = 0.35f + 0.3f * (0.5f + 0.5f * sinf(cycle - p.y * 12));
+            }
+        } });
+    // Two mandibular armor blades frame the vulnerable-looking luminous eye.
+    P.push_back({ [](Vector2 p) { return sdPoly(M(p), { { 0.075f, 0.15f }, { 0.24f, 0.21f },
+                       { 0.21f, 0.43f }, { 0.105f, 0.35f }, { 0.05f, 0.27f } }); },
+        shell, 0.43f, 0.10f, 0.04f, 0.3f, 0.85f, 0, 1,
+        [=](Vector2, float d, Vector3& c, float&, float& e) {
+            if (d > -0.012f) { c = rgb(162, 131, 208); e = 0.12f; }
+        } });
+    P.push_back({ [](Vector2 p) { return sdEllipse(p, { 0, 0.19f }, { 0.08f, 0.11f }); },
+        coral, 0.53f, 0.09f, 0.045f, 0.05f, 0.98f, 0.35f, 1,
+        [=](Vector2 p, float, Vector3& c, float& h, float& e) {
+            eyePat(p, { 0, 0.19f }, 0.11f, rgb(255, 194, 153), coral, c, h, e, 0.13f);
+        } });
+    return render(N, P, rgb(100, 182, 218), nullptr, true);
 }
-
 // ======================================= BOSS  ->  NEBULA JELLY ======================================
 // Translucent green-teal bell with one great eye and a ring of small ones; trailing tentacles sway.
 // damaged: bruised violet, cracked bell, half the small eyes shut.

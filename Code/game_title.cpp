@@ -81,7 +81,8 @@ void Game::drawTitleParticles() {
     }
     EndBlendMode();
     for (auto& [p, m] : vis) {
-        int f = (int)(fmodf(time * 0.9f + m->ph, 1.f) * Gfx::MON_FRAMES) % Gfx::MON_FRAMES;
+        int count = Gfx::monsterFrames(m->kind);
+        int f = (int)(fmodf(time * 0.9f + m->ph, 1.f) * count) % count;
         const Texture2D& tx = gfx.mon[m->kind][f];
         float S = m->tgt.y > 0 && T.label ? (m->kind == Gfx::MON_URCHIN ? 10.5f : 11.5f) : (m->kind == Gfx::MON_URCHIN ? 12 : 13);
         DrawTexturePro(tx, { 0, 0, (float)tx.width, (float)tx.height }, { p.x, p.y, S, S }, { S / 2, S / 2 }, 0, WHITE);

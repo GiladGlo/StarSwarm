@@ -38,15 +38,16 @@ void Game::drawPlayerShip() {
     }
     EndBlendMode();
     // banked sprite: cross-fade the two nearest roll frames
-    float fi = (roll + 30) / 15.0f; int i0 = std::clamp((int)fi, 0, 3); float a = Clamp(fi - i0, 0, 1);
+    float fi = (roll + 30) / Gfx::PLAYER_ROLL_STEP;
+    int i0 = std::clamp((int)fi, 0, Gfx::PLAYER_FRAMES - 2); float a = Clamp(fi - i0, 0, 1);
     drawShip(gfx.playerRoll[i0], pos, S, 0, true, Color{ 255, 255, 255, fa });
     if (a > 0.02f) drawShip(gfx.playerRoll[i0 + 1], pos, S, 0, false, Color{ 255, 255, 255, (unsigned char)(fa * a) });
     BeginBlendMode(BLEND_ADDITIVE);
     auto bump = [](float x, float wd) { return expf(-(x / wd) * (x / wd)); };
     float bt = fmodf(time, 1.2f), on = bump(bt - 0.05f, 0.04f) + bump(bt - 0.22f, 0.04f);
     if (on > 0.02f) {                                         // nav strobes: red port, green starboard
-        drawGlow({ pos.x - 20.5f * cr, pos.y + 1.5f }, S * 0.07f * on, Color{ 255, 60, 60, (unsigned char)(230 * fade) });
-        drawGlow({ pos.x + 20.5f * cr, pos.y + 1.5f }, S * 0.07f * on, Color{ 80, 255, 120, (unsigned char)(230 * fade) });
+        drawGlow({ pos.x - 20.5f * cr, pos.y + 7.5f }, S * 0.07f * on, Color{ 255, 60, 60, (unsigned char)(230 * fade) });
+        drawGlow({ pos.x + 20.5f * cr, pos.y + 7.5f }, S * 0.07f * on, Color{ 80, 255, 120, (unsigned char)(230 * fade) });
     }
     float won = bump(fmodf(time + 0.6f, 1.8f), 0.03f);       // white tail strobe
     if (won > 0.02f) drawGlow({ pos.x, pos.y + 15.5f }, S * 0.09f * won, Color{ 255, 255, 255, (unsigned char)(230 * fade) });

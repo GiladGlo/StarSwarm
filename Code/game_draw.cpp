@@ -118,7 +118,7 @@ void Game::draw() {
         }
         switch (e.type) {
             case BEE:       drawMonster(gfx.mon[Gfx::MON_URCHIN], MF, ph(0.55f), e.pos, 42 * g, e.angle); break;
-            case BUTTERFLY: drawMonster(gfx.mon[Gfx::MON_MANTA], MF, ph(0.9f), e.pos, 46 * g, e.angle); break;
+            case BUTTERFLY: drawMonster(gfx.mon[Gfx::MON_MANTA], Gfx::MANTA_FRAMES, ph(0.9f), e.pos, 46 * g, e.angle); break;
             case BOSS:      drawMonster(gfx.mon[e.hp < 2 ? Gfx::MON_JELLY_HIT : Gfx::MON_JELLY], MF, ph(0.45f), e.pos, 56 * g, e.angle); break;
             case DART: {
                 if (e.state == DIVING) {        // comet trail while striking

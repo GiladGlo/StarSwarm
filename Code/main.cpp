@@ -49,8 +49,8 @@ struct Asset { int w = 0, h = 0; std::vector<unsigned char> rgba; std::vector<fl
 static const int CACHE_FORMAT = 1;
 // generation settings that change the output without touching the generator sources
 static std::string genParams() {
-    return TextFormat("player=320 mon=%d x%d bossicon=192 courier=256 drone=256 outpost=384 meteor=%dx%d@%d rate=44100",
-                      Gfx::MON_N, Gfx::MON_FRAMES, m3d::COLS, m3d::ROWS, m3d::CELL);
+    return TextFormat("player=320x%d mon=%d x%d manta=%d bossicon=192 courier=256 drone=256 outpost=384 meteor=%dx%d@%d rate=44100",
+                      Gfx::PLAYER_FRAMES, Gfx::MON_N, Gfx::MON_FRAMES, Gfx::MANTA_FRAMES, m3d::COLS, m3d::ROWS, m3d::CELL);
 }
 
 // The full asset list. Meteor "flats" are only a fallback input for the GPU atlases, so they are never cached.
@@ -58,8 +58,8 @@ static std::vector<Spec> manifest() {
     std::vector<Spec> m;
     for (int k = 0; k < sfx::GT_COUNT; ++k) m.push_back({ G_GAMEMUSIC, k, 0, TextFormat("gamemusic%d", k), 30 });
     m.push_back({ G_TITLEMUSIC, 0, 0, "titlemusic", 24 });
-    for (int i = 0; i < 5; ++i) m.push_back({ G_PLAYER, i, 0, TextFormat("player%d", i), 8 });
-    for (int k = 0; k < Gfx::MON_COUNT; ++k) for (int f = 0; f < Gfx::MON_FRAMES; ++f) m.push_back({ G_MON, k, f, TextFormat("mon%d_%d", k, f), 3 });
+    for (int i = 0; i < Gfx::PLAYER_FRAMES; ++i) m.push_back({ G_PLAYER, i, 0, TextFormat("player%d", i), 8 });
+    for (int k = 0; k < Gfx::MON_COUNT; ++k) for (int f = 0; f < Gfx::monsterFrames(k); ++f) m.push_back({ G_MON, k, f, TextFormat("mon%d_%d", k, f), 3 });
     for (int b = 0; b < 10; ++b) m.push_back({ G_BOSSICON, b, 0, TextFormat("bossicon%d", b), 3 });
     for (int i = 0; i < 7; ++i) m.push_back({ G_METEORFLAT, i, 0, TextFormat("meteorflat%d", i), 1 });
     for (int i = 0; i < 2; ++i) m.push_back({ G_COURIER, i, 0, TextFormat("courier%d", i), 3 });
@@ -93,13 +93,13 @@ static void generate(const Spec& s, Asset& out) {
         out.rgba.assign((unsigned char*)img.data, (unsigned char*)img.data + (size_t)img.width * img.height * 4);
         UnloadImage(img);
     };
-    float ph = (float)s.b / Gfx::MON_FRAMES;
+    float ph = (float)s.b / (s.g == G_MON ? Gfx::monsterFrames(s.a) : Gfx::MON_FRAMES);
     switch (s.g) {
         case G_GAMEMUSIC:  out.pcm = sfx::renderGameTrack((sfx::GameTrack)s.a, 44100); break;
         case G_TITLEMUSIC: out.pcm = sfx::renderTitleMusic(44100); break;
         case G_SFX:        out.pcm = sfx::render(SFX_SYNTH[s.a], 44100); break;
         case G_TITLEFX:    out.pcm = sfx::renderTitleFx((sfx::TitleFx)s.a, 44100); break;
-        case G_PLAYER:     grab([&] { spr::playerShip(320, s.a == 2 ? 0.0f : -30.0f + 15 * s.a); }); break;
+        case G_PLAYER:     grab([&] { spr::playerShip(320, -30.0f + Gfx::PLAYER_ROLL_STEP * s.a); }); break;
         case G_BOSSICON:   grab([&] { spr::bossShip(s.a, 192, nullptr); }); break;
         case G_METEORFLAT: grab([&] { spr::meteor(192, s.a); }); break;
         case G_COURIER:    grab([&] { spr::courier(256, s.a == 1); }); break;
@@ -319,7 +319,7 @@ struct Loader {
     void apply(Game& game, size_t j) {
         const Spec& s = specs[j]; Asset& a = assets[j]; (void)game;
         switch (s.g) {
-            case G_PLAYER:   gfx.playerRoll[s.a] = upload(a); if (s.a == 2) gfx.player = gfx.playerRoll[2]; break;
+            case G_PLAYER:   gfx.playerRoll[s.a] = upload(a); if (s.a == Gfx::PLAYER_CENTER) gfx.player = gfx.playerRoll[Gfx::PLAYER_CENTER]; break;
             case G_MON:      gfx.mon[s.a][s.b] = upload(a); break;
             case G_BOSSICON: gfx.bossIcon[s.a] = upload(a); break;
             case G_COURIER:  gfx.courier[s.a] = upload(a); break;
@@ -431,7 +431,7 @@ int main(int argc, char** argv) {
     bool botMode = botWatch || (argc > 1 && std::string(argv[1]) == "--bot");   // --bot [runs] [seed] [startStage]: see bot.h
     bool botFast = botMode && !botWatch;
 #else
-    const bool botMode = false, botFast = false;
+    const bool botFast = false;
 #endif
 #ifdef __ANDROID__
     {   // save file and startup cache live in the app's private storage
