@@ -3,6 +3,10 @@ Code/build/
 Code/build-android/
 Code/build-rel/
 Code/build-bot/
+Code/build-modern/
+Code/build-preview/
+Code/build-ninja/
+visual-checks/
 autopush.log
 StarSwarm.exe
 starswarm_highscore.txt

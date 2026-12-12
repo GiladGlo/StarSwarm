@@ -192,8 +192,10 @@ inline void drawMonster(const Texture2D* frames, int n, float ph, Vector2 pos, f
 inline void drawShip(const Texture2D& t, Vector2 pos, float size, float angleDeg, bool shadow, Color tint) {
     Rectangle src{ 0, 0, (float)t.width, (float)t.height };
     if (shadow)
-        DrawTexturePro(t, src, { pos.x + size * 0.12f, pos.y + size * 0.18f, size * 0.95f, size * 0.95f },
-                       { size * 0.475f, size * 0.475f }, angleDeg, Color{ 0, 0, 0, 110 });
+        // Tight ambient silhouette separates the hull from gas and particles;
+        // an offset drop shadow looks like a ship floating above a flat surface.
+        DrawTexturePro(t, src, { pos.x, pos.y, size * 1.035f, size * 1.035f },
+                       { size * 0.5175f, size * 0.5175f }, angleDeg, Color{ 0, 3, 10, (unsigned char)(tint.a * 0.42f) });
     DrawTexturePro(t, src, { pos.x, pos.y, size, size }, { size / 2, size / 2 }, angleDeg, tint);
 }
 

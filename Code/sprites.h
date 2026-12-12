@@ -160,7 +160,10 @@ inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0
             Vector3 out = Vector3Scale(c, (0.22f + 0.9f * diff) * (1 - s.metal * 0.45f) * ao);
             out = Vector3Add(out, Vector3Multiply(Vector3Scale(env, 0.55f * s.metal), c));
             out = Vector3Add(out, Vector3Scale(mix({ 1, 1, 1 }, c, s.metal * 0.5f), spec));
-            out = Vector3Add(out, Vector3Scale(rim, fres * 0.35f * ao));
+            // Cool fill opposite the key light gives dark materials readable volume.
+            float fill = std::max(0.f, Vector3DotProduct(n, Vector3{ 0.7f, 0.2f, 0.68f }));
+            out = Vector3Add(out, Vector3Multiply(c, Vector3Scale(rgb(70, 145, 195), fill * 0.19f * ao)));
+            out = Vector3Add(out, Vector3Scale(rim, fres * 0.48f * ao));
             out = Vector3Add(out, Vector3Scale(c, s.emis));
             lit[y * N + x] = out;
             glow[y * N + x] = Vector3Scale(c, s.emis * s.a);
@@ -190,6 +193,9 @@ inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0
         float a = alpha[i] + ga * (1 - alpha[i]);
         if (a <= 0.002f) { pix[i] = { 0, 0, 0, 0 }; continue; }
         Vector3 c = Vector3Scale(Vector3Add(Vector3Scale(lit[i], alpha[i]), g), 1.f / a);
+        // Compress highlights together to retain emissive colour instead of clipping to white.
+        float peak = std::max({ c.x, c.y, c.z });
+        if (peak > 0.8f) c = Vector3Scale(c, (0.8f + 0.2f * (1 - expf(-(peak - 0.8f) * 3))) / peak);
         pix[i] = { (unsigned char)(sat(c.x) * 255), (unsigned char)(sat(c.y) * 255), (unsigned char)(sat(c.z) * 255),
                    (unsigned char)(sat(a) * 255) };
     }
@@ -223,8 +229,8 @@ inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0
 
 inline Texture2D playerShip(int N, float rollDeg = 0) {   // detailed fighter; rollDeg renders it banked
     g_roll = rollDeg * DEG2RAD;
-    Vector3 hull = rgb(226, 229, 238), hull2 = rgb(188, 192, 204), red = rgb(205, 30, 42), blue = rgb(35, 85, 215),
-            gun = rgb(66, 72, 88), dark = rgb(34, 36, 44);
+    Vector3 hull = rgb(205, 222, 232), hull2 = rgb(115, 143, 163), red = rgb(225, 151, 63), blue = rgb(28, 156, 190),
+            gun = rgb(48, 65, 83), dark = rgb(17, 29, 43);
     std::vector<Part> P;
     auto seam = [](Vector3& c, float& h, float k = 0.55f) { h -= 0.02f; c = Vector3Scale(c, k); };
     // swept wings: panels, flaps, leading-edge strip, stripes, chevrons, vents
@@ -1049,7 +1055,7 @@ inline Texture2D glow(int N) {
 
 // Tileable fbm nebula for the background
 inline Texture2D nebula(int Wd, int Ht) {
-    const int P = 16;
+    const int P = 6;
     auto lat = [&](int x, int y, int s) { x = ((x % (P * s)) + P * s) % (P * s); y = ((y % (P * s)) + P * s) % (P * s); return hash2((float)x, (float)y + s * 17.f); };
     auto noise = [&](float x, float y, int s) {
         int ix = (int)floorf(x), iy = (int)floorf(y); float fx = x - ix, fy = y - iy;
@@ -1061,14 +1067,21 @@ inline Texture2D nebula(int Wd, int Ht) {
     Color* px = (Color*)img.data;
     for (int y = 0; y < Ht; ++y) for (int x = 0; x < Wd; ++x) {
         float u = (float)x / Wd * P, v = (float)y / Ht * P, f = 0, amp = 0.5f;
-        for (int o = 0, s = 1; o < 4; ++o, s *= 2, amp *= 0.5f) f += amp * noise(u * s, v * s, s);
+        // Periodic domain warping forms long filaments rather than isolated noise blobs.
+        float wx = noise(u + 3.7f, v + 9.1f, 1), wy = noise(u + 11.2f, v + 2.4f, 1);
+        u += (wx - 0.5f) * 2.7f; v += (wy - 0.5f) * 2.7f;
+        for (int o = 0, s = 1; o < 5; ++o, s *= 2, amp *= 0.5f) f += amp * noise(u * s, v * s, s);
         float g = 0, amp2 = 0.5f;
         for (int o = 0, s = 1; o < 4; ++o, s *= 2, amp2 *= 0.5f) g += amp2 * noise(u * s + 5.3f * s, v * s + 1.7f * s, s);
-        float neb = sstep(0.45f, 0.85f, f);
-        Vector3 c = mix(rgb(40, 20, 90), rgb(20, 80, 160), g);
-        c = mix(c, rgb(170, 50, 120), sstep(0.55f, 0.8f, g) * 0.6f);
+        float neb = sstep(0.32f, 0.82f, f);
+        float filament = powf(sat(1 - fabsf(f - 0.56f) * 9), 3);
+        float dust = sstep(0.5f, 0.72f, g) * 0.65f;
+        Vector3 c = mix(rgb(22, 34, 76), rgb(36, 119, 155), sstep(0.25f, 0.7f, g));
+        c = mix(c, rgb(142, 65, 133), sstep(0.54f, 0.78f, g) * 0.55f);
+        c = Vector3Scale(c, 1 - dust);
+        c = Vector3Add(c, Vector3Scale(rgb(68, 134, 175), filament * 0.12f));
         px[y * Wd + x] = { (unsigned char)(c.x * 255), (unsigned char)(c.y * 255), (unsigned char)(c.z * 255),
-                           (unsigned char)(neb * 120) };
+                           (unsigned char)(neb * 165) };
     }
     Texture2D t = LoadTextureFromImage(img); UnloadImage(img);
     SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);

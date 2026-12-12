@@ -3,6 +3,16 @@
 //  The game itself is struct Game (game.h); its code is split by area into game_*.cpp.
 // =============================================================================
 #include "game.h"
+#include "rlgl.h"
+
+// raylib 5.5's TakeScreenshot multiplies Windows framebuffer size by monitor
+// scaling a second time. Read the actual render dimensions for visual checks.
+static void captureFrame(const char* path) {
+    Image frame{ rlReadScreenPixels(GetRenderWidth(), GetRenderHeight()),
+                 GetRenderWidth(), GetRenderHeight(), 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
+    ExportImage(frame, path);
+    UnloadImage(frame);
+}
 
 // On laptops with hybrid graphics, ask the NVIDIA (Optimus) and AMD (PowerXpress) drivers
 // to run the game on the discrete, high-performance GPU. Ignored on single-GPU systems.
@@ -535,8 +545,8 @@ int main(int argc, char** argv) {
         if (game.quitRequested) break;
         if (game.paused || game.escMenu || game.mode != PLAYING || !game.playerAlive) game.stopLaserLoop();   // beam hum never outlives the beam
         game.draw();
-        if (selftest && getenv("SS_SEQ") && frame >= shotFrame - atoi(getenv("SS_SEQ"))) TakeScreenshot(TextFormat("seq%03d.png", frame));
-        if (selftest && ++frame == shotFrame) { TakeScreenshot("selftest.png"); break; }
+        if (selftest && getenv("SS_SEQ") && frame >= shotFrame - atoi(getenv("SS_SEQ"))) captureFrame(TextFormat("seq%03d.png", frame));
+        if (selftest && ++frame == shotFrame) { captureFrame("selftest.png"); break; }
     }
 
     if (game.score >= game.hiScore) game.saveHiScore();

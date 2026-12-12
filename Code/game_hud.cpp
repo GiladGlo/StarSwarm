@@ -1,5 +1,6 @@
 // Star Swarm: medals, overlays, the title roster and the HUD.
 #include "game.h"
+#include "visual_fx.h"
 
 const Game::MedalDef* Game::medalDefs() {
     static const MedalDef M[MD_COUNT] = {
@@ -238,6 +239,10 @@ void Game::drawGamePauseButton() {
 }
 
 void Game::drawRosterShapes() {
+    visual::panel({ 30, ROSTER_Y - 25, 540, ROSTER_DY * 3 + 49 });
+    for (int row = 1; row < 4; ++row)
+        DrawLineEx({ 44, ROSTER_Y - 24 + row * ROSTER_DY },
+                   { 556, ROSTER_Y - 24 + row * ROSTER_DY }, 1, Color{ 65, 101, 126, 40 });
     for (int k = 0; k < 7; ++k)
         drawMonster(gfx.mon[roster()[k].mon], Gfx::MON_FRAMES, time * 0.8f + k * 0.13f, rosterCell(k), ROSTER_ICON, 0);
     // BOSS cell: all ten bosses in turn, cross-fading, each with a glow in its core colour
@@ -250,9 +255,8 @@ void Game::drawRosterShapes() {
         drawShip(gfx.bossIcon[b], bc, bs, 0, true, Color{ 255, 255, 255, (unsigned char)(255 * a) });
     }
     // featured Courier row
-    const Rectangle& r = ROSTER_FEAT; float fp = 0.6f + 0.4f * sinf(time * 3);
-    DrawRectangleRounded(r, 0.25f, 8, Color{ 40, 32, 10, 200 });
-    DrawRectangleRoundedLinesEx(r, 0.25f, 8, 1.6f, Color{ 255, 215, 60, (unsigned char)(150 + 80 * fp) });
+    const Rectangle& r = ROSTER_FEAT;
+    visual::panel(r, Color{ 224, 177, 100, 255 });
     Vector2 cp{ r.x + 40, r.y + 31 }; float cs = 50; Color pc = rosterPodCol();
     drawShip(gfx.courier[0], cp, cs, 0);
     float rr = cs * 0.08f; DrawCircleV({ cp.x, cp.y - 0.5f }, rr, pc);
@@ -325,6 +329,8 @@ void Game::drawStatusBarShapes() {
 }
 
 void Game::drawTopHudShapes() {
+    visual::panel({ 10, 5, 148, 51 });
+    visual::panel({ 214, 5, 172, 51 }, Color{ 224, 177, 100, 255 });
     if (gameMuteVisible()) { drawGameMuteButton(); if (TOUCH_UI && !escMenu) drawGamePauseButton(); }
     if (boss.active && boss.state != B_ENTER) {
         float bw = 340, x = W / 2.0f - bw / 2, y = 76, f = std::max(0.0f, boss.hp / boss.maxHp);
@@ -348,9 +354,10 @@ void Game::textCenteredAt(const char* t, float cx, float y, float size, Color c)
 }
 
 void Game::drawStatusPanel() {
-    DrawRectangle(0, (int)SB_TOP, W, H - (int)SB_TOP, Color{ 6, 8, 20, 170 });
-    DrawLineEx({ 0, SB_TOP }, { (float)W, SB_TOP }, 1, Color{ 80, 100, 150, 110 });
-    for (float x : SB_SEP) DrawLineEx({ x, SB_TOP + 7 }, { x, H - 6.0f }, 1, Color{ 70, 80, 110, 110 });
+    DrawRectangleGradientV(0, (int)SB_TOP, W, H - (int)SB_TOP, Color{ 13, 28, 42, 242 }, Color{ 4, 10, 21, 250 });
+    DrawLineEx({ 0, SB_TOP }, { (float)W, SB_TOP }, 1, Color{ 100, 198, 220, 150 });
+    DrawLineEx({ 12, SB_TOP + 2 }, { 68, SB_TOP + 2 }, 2, visual::ice);
+    for (float x : SB_SEP) DrawLineEx({ x, SB_TOP + 9 }, { x, H - 8.0f }, 1, Color{ 75, 109, 132, 100 });
 }
 
 void Game::drawCrest(Vector2 c, float r, Color fill, Color line) {
@@ -424,9 +431,9 @@ void Game::drawHudText() {
 }
 
 void Game::drawTopHudText() {
-    text("1UP", 20, 10, 18, RED);
+    text("SCORE", 20, 10, 14, visual::ice);
     text(TextFormat("%d", score), 20, 30, 22, RAYWHITE);
-    drawCentered("HIGH SCORE", 10, 18, RED);
+    drawCentered("PERSONAL BEST", 10, 13, Color{ 224, 177, 100, 255 });
     drawCentered(TextFormat("%d", hiScore), 30, 22, RAYWHITE);
     if (boss.active && boss.state != B_ENTER)
         drawCentered(TextFormat("%s  -  %d / %d", boss.D().name, boss.index + 1, BOSS_COUNT), 58, 14, Color{ 255, 170, 210, 255 });

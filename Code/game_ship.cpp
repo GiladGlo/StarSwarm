@@ -25,7 +25,11 @@ void Game::drawPlayerShip() {
     for (float sx : { -1.f, 1.f }) {                          // engine plumes
         Vector2 n{ pos.x + sx * 6 * cr, pos.y + 20 };
         float fl = 0.85f + 0.1f * sinf(time * 50 + sx * 3) + 0.05f * sinf(time * 83);
-        float L = S * 0.42f * fl;
+        float L = S * 0.62f * fl;
+        // A soft ion wake under the sharp engine core gives propulsion more depth.
+        for (int k = 1; k <= 4; ++k)
+            drawGlow({ n.x + sinf(time * 12 + k) * k * 0.3f, n.y + k * 9.0f },
+                     7.0f - k, Color{ 60, 190, 240, (unsigned char)((65 - k * 12) * fade) });
         DrawTriangle({ n.x - 2.5f, n.y }, { n.x, n.y + L }, { n.x + 2.5f, n.y }, Color{ 60, 130, 255, (unsigned char)(130 * fade) });
         DrawTriangle({ n.x - 1.4f, n.y }, { n.x, n.y + L * 0.6f }, { n.x + 1.4f, n.y }, Color{ 220, 240, 255, (unsigned char)(210 * fade) });
         for (int k = 1; k <= 3; ++k)                           // shock diamonds

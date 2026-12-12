@@ -1,5 +1,6 @@
 // Star Swarm: screen layout and the main draw pass.
 #include "game.h"
+#include "visual_fx.h"
 
 void Game::computeView() {
     float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
@@ -75,6 +76,7 @@ void Game::draw() {
         DrawTexturePro(gfx.nebula, src, { 0, 0, (float)W, (float)H }, { 0, 0 }, 0, th.neb);
     }
 
+    visual::atmosphere(time, th, 1 - hyperStreak());
     BeginBlendMode(BLEND_ADDITIVE);
     float starFade = 1 - hyperStreak();
     for (auto& s : stars) {
@@ -82,7 +84,11 @@ void Game::draw() {
         Color c = s.col; c.a = (unsigned char)(std::min(255.0f, 60 + 195 * tw * (s.speed / 150.0f)) * starFade);
         float sz = s.speed > 100 ? 1.4f : 0.9f;
         DrawRectangleV({ s.pos.x - sz / 2, s.pos.y - sz / 2 }, { sz, sz * (mode == PLAYING ? 2.2f : 1.0f) }, c);
-        if (s.speed > 130) drawGlow(s.pos, 3.5f, Color{ c.r, c.g, c.b, (unsigned char)(c.a / 3) });
+        if (s.speed > 130) {
+            drawGlow(s.pos, 5.0f, Color{ c.r, c.g, c.b, (unsigned char)(c.a / 3) });
+            DrawLineEx({ s.pos.x - 2.5f, s.pos.y }, { s.pos.x + 2.5f, s.pos.y }, 0.7f,
+                       Color{ c.r, c.g, c.b, (unsigned char)(c.a / 2) });
+        }
     }
     EndBlendMode();
 
@@ -175,17 +181,16 @@ void Game::draw() {
         Vector2 dv = Vector2Length(b.vel) > 1 ? Vector2Normalize(b.vel) : Vector2{ 0, -1 };
         if (b.kind == PB_PHOTON) {         // photon torpedo
             float pulse = 1 + 0.18f * sinf(time * 38 + b.pos.x);
-            float spin = time * 540 + b.pos.x * 3;
             for (int k = 1; k <= 6; ++k)    // comet tail
                 drawGlow({ b.pos.x, b.pos.y + k * 6.0f }, 10 - k * 1.2f, Color{ 255, 100, 40, (unsigned char)(150 - k * 20) });
             drawGlow(b.pos, 30 * pulse, Color{ 255, 60, 25, 130 });
             drawGlow(b.pos, 17 * pulse, Color{ 255, 120, 50, 230 });
             drawGlow(b.pos, 8, Color{ 255, 210, 150, 255 });
-            for (int k = 0; k < 2; ++k) {   // rotating star-flare spikes
-                float a = spin + k * 90;
-                DrawRectanglePro({ b.pos.x, b.pos.y, 30 * pulse, 1.6f }, { 15 * pulse, 0.8f }, a, Color{ 255, 170, 110, 170 });
-                DrawRectanglePro({ b.pos.x, b.pos.y, 16, 1.0f }, { 8, 0.5f }, a + 45, Color{ 255, 230, 200, 140 });
-            }
+            // Directional hot core, with a thin anamorphic glint rather than spinning stars.
+            DrawLineEx(Vector2Subtract(b.pos, Vector2Scale(dv, 11)),
+                       Vector2Add(b.pos, Vector2Scale(dv, 5)), 3.2f, Color{ 255, 230, 193, 245 });
+            DrawLineEx({ b.pos.x - 10 * pulse, b.pos.y }, { b.pos.x + 10 * pulse, b.pos.y },
+                       0.8f, Color{ 255, 171, 108, 120 });
             DrawCircleV(b.pos, 3.2f, WHITE);
         } else if (b.kind == PB_SPREAD) {  // spread plasma bolt (shrinks and fades as it burns out)
             float k0 = Clamp((SPREAD_LIFE - b.age) / 0.15f, 0, 1), sc = 0.4f + 0.6f * k0;
@@ -297,13 +302,15 @@ void Game::draw() {
     for (auto& r : rings) {
         float t = 1 - r.life / r.maxLife;
         Color c = r.col; c.a = (unsigned char)(200 * (1 - t));
-        DrawRing(r.pos, r.radius * t, r.radius * t + 3 * (1 - t) + 1, 0, 360, 48, c);
+        visual::shockwave(r.pos, r.radius, t, c);
     }
     for (auto& p : parts) {
         float t = p.life / p.maxLife;
         if (p.kind == SPARK) {
             Color c = p.col; c.a = (unsigned char)(255 * t);
-            drawGlow(p.pos, p.size * 3, c);
+            drawGlow(p.pos, p.size * 2.4f, c);
+            Vector2 tail = Vector2Subtract(p.pos, Vector2Scale(p.vel, 0.025f * t));
+            DrawLineEx(tail, p.pos, std::max(0.7f, p.size * 0.4f * t), c);
             DrawCircleV(p.pos, p.size * 0.45f, Color{ 255, 255, 255, (unsigned char)(255 * t) });
         } else if (p.kind == FLASH) {
             Color c = p.col; c.a = (unsigned char)(255 * t);

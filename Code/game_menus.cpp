@@ -1,5 +1,6 @@
 // Star Swarm: the stage-select dialog and the Esc menu.
 #include "game.h"
+#include "visual_fx.h"
 
 void Game::startFromDialog() {
     if (!dlgValid()) return;
@@ -125,18 +126,17 @@ void Game::drawEscMenuShapes() {
         DrawRectangleRec({ 0, (float)H, (float)W, bandBot }, Color{ 0, 0, 0, 170 });
     }, true);
     Rectangle box = escBox();
-    DrawRectangleRounded(box, 0.07f, 10, Color{ 18, 20, 44, 245 });
-    DrawRectangleRoundedLinesEx(box, 0.07f, 10, 2, Color{ 90, 180, 255, 200 });
-    Color base[ESC_N] = { { 30, 110, 70, 255 }, { 60, 70, 120, 255 }, { 110, 40, 50, 255 } };
+    visual::panel(box);
+    Color base[ESC_N] = { { 23, 86, 94, 255 }, { 29, 45, 65, 255 }, { 77, 34, 48, 255 } };
     for (int i = 0; i < ESC_N; ++i) {
         drawButton(escBtn(i), i == escSel, base[i]);
-        if (i == escSel) DrawRectangleRoundedLinesEx(escBtn(i), 0.3f, 8, 2.5f, Color{ 255, 230, 120, 230 });
+        if (i == escSel) DrawRectangleRoundedLinesEx(escBtn(i), 0.3f, 8, 1.5f, visual::ice);
     }
 }
 
 void Game::drawEscMenuText() {
     Rectangle box = escBox();
-    drawCentered("PAUSED", box.y + 22, 30, YELLOW);
+    drawCentered("PAUSED", box.y + 22, 30, visual::ice);
     const char* lbl[ESC_N] = { "RESUME GAME", "END CURRENT GAME", hint("EXIT TO DESKTOP", "EXIT GAME") };
     float fs = 20 * scale, sp = customFont ? fs * 0.04f : fs / 10;
     for (int i = 0; i < ESC_N; ++i) {   // number and label in fixed left-aligned columns
