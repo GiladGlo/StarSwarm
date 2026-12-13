@@ -48,22 +48,28 @@ inline void cosmicSpeckle(Vector2 p, Vector3& col, float& e, float dens = 0.982f
 // ======================================== BEE  ->  NOVA URCHIN ========================================
 // NOVA URCHIN: golden spiny orb, spines ripple in a wave around it, one amber eye in a glowing core.
 inline Texture2D novaUrchin(int N, float ph) {
-    Vector3 shell = rgb(200, 140, 40), spine = rgb(255, 200, 80), tip = rgb(255, 245, 190);
+    Vector3 shell = rgb(128, 78, 34), spine = rgb(219, 163, 73), tip = rgb(255, 226, 151);
     const int S = 22;
     std::vector<Part> P;
     for (int i = 0; i < S; ++i) {
         float a = i * 2 * PI / S + 0.07f * sinf(ph * 2 * PI + i * 0.9f);
         float len = 0.5f + 0.1f * hash2((float)i, 2) + 0.08f * sinf(ph * 2 * PI - i * 2 * PI * 3 / S);   // travelling ripple
         Vector2 dir{ cosf(a), sinf(a) };
-        P.push_back({ [=](Vector2 p) { return sdCapsule(p, Vector2Scale(dir, 0.22f), Vector2Scale(dir, 0.22f + len), 0.045f, 0.006f); },
+        P.push_back({ [=](Vector2 p) { return sdCapsule(p, Vector2Scale(dir, 0.22f), Vector2Scale(dir, 0.22f + len), 0.033f, 0.004f); },
                       spine, 0.12f, 0.08f, 0.04f, 0.3f, 0.9f, 0.15f, 0.95f,
                       [=](Vector2 p, float, Vector3& c, float& h, float& e) { float t = Clamp((Vector2Length(p) - 0.22f) / len, 0, 1);
-                          c = mix(Vector3Scale(spine, 0.6f), tip, t); e = 0.15f + 0.9f * t * t; (void)h; } });
+                          c = mix(Vector3Scale(spine, 0.45f), tip, t);
+                          float collar = 0.5f + 0.5f * cosf(t * 35);
+                          h += 0.008f * collar * (1 - t);
+                          e = 0.08f + 0.6f * t * t; } });
     }
     P.push_back({ [=](Vector2 p) { return sdCircle(p, { 0, 0 }, 0.34f); }, shell, 0.2f, 0.35f, 0.25f, 0.4f, 0.8f, 0, 1,
                   [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
                       float r = Vector2Length(p) / 0.34f;
-                      c = mix(rgb(255, 210, 90), shell, r);
+                      c = mix(rgb(193, 133, 61), shell, r);
+                      float facet = fabsf(sinf(atan2f(p.y, p.x) * 6 + r * 3));
+                      h += 0.025f * facet;
+                      c = Vector3Scale(c, 0.7f + 0.3f * facet);
                       // tubercle bumps with glowing pores
                       float a = atan2f(p.y, p.x); float ring = r * 5, fr = ring - floorf(ring); float sec = a / (2 * PI) * (8 + floorf(ring) * 4); float fs = sec - floorf(sec);
                       float bd = Vector2Length({ (fs - 0.5f) * 0.6f, fr - 0.5f });
@@ -71,6 +77,13 @@ inline Texture2D novaUrchin(int N, float ph) {
                       c = Vector3Scale(c, 0.85f + 0.25f * fbm({ p.x * 12, p.y * 12 }, 3));
                       (void)d;
                   } });
+    // A raised hexagonal socket separates the iris from the mineral shell.
+    P.push_back({ [](Vector2 p) { return sdPoly(p, { { 0, -0.21f }, { 0.19f, -0.10f },
+                     { 0.19f, 0.13f }, { 0, 0.24f }, { -0.19f, 0.13f }, { -0.19f, -0.10f } }); },
+        rgb(42, 31, 31), 0.43f, 0.09f, 0.035f, 0.35f, 0.8f, 0, 1,
+        [](Vector2, float d, Vector3& c, float&, float& e) {
+            if (d > -0.018f) { c = rgb(213, 157, 76); e = 0.15f; }
+        } });
     float blink = 0.15f + 0.05f * sinf(ph * 2 * PI);
     P.push_back({ [=](Vector2 p) { return sdCircle(p, { 0, 0.02f }, 0.15f); }, rgb(255, 160, 40), 0.5f, 0.08f, 0.05f, 0.1f, 1.0f, 0.6f, 1,
                   [=](Vector2 p, float, Vector3& c, float& h, float& e) { eyePat(p, { 0, 0.02f }, 0.15f, rgb(255, 225, 100), rgb(215, 70, 20), c, h, e, blink); } });
@@ -211,6 +224,12 @@ inline Texture2D nebulaJelly(int N, float aph, bool damaged) {
                       float n = fbm({ p.x * 7 + (damaged ? 3 : 0), p.y * 7 }, 4);
                       c = mix(c, damaged ? rgb(70, 30, 120) : rgb(40, 70, 170), 0.45f * sstep(0.45f, 0.75f, n));   // nebula swirls
                       c = Vector3Scale(c, 0.75f + 0.45f * n);
+                      // Radial canals flex with the bell; broad ribs read at game size.
+                      float canal = fabsf(sinf(atan2f(p.x, -(p.y + 0.12f)) * 9 + r * 2 - pulse * 0.18f));
+                      float rib = 1 - sstep(0.05f, 0.20f, canal);
+                      h += 0.028f * rib * sat(r);
+                      c = mix(c, damaged ? rgb(193, 104, 204) : rgb(118, 232, 217), rib * 0.32f);
+                      e = std::max(e, rib * (0.16f + 0.10f * sinf(ph - r * 8)));
                       // gelatinous blobs / organs seen through the bell
                       float blob = fbm({ p.x * 4.5f + 11, p.y * 4.5f }, 3);
                       if (blob > 0.6f) { c = mix(c, spots, (blob - 0.6f) * 2.5f); h += 0.02f * (blob - 0.6f); e = std::max(e, (blob - 0.6f) * 1.6f); }
@@ -240,8 +259,10 @@ inline Texture2D nebulaJelly(int N, float aph, bool damaged) {
 // ======================================= DART  ->  COMET IMP ==========================================
 // Living comet: a flaming wisp with a single fiery eye at its head (bottom), tails streaming back (up).
 inline Texture2D cometImp(int N, float ph) {
-    Vector3 hot = rgb(255, 90, 170), cool = rgb(110, 140, 255);
-    float fl = ph * 2 * PI / 1.4f, fh = 0.4f * sinf(ph * 2 * PI);   // flame flicker
+    // Canonical phase keeps segment selection identical at both loop endpoints.
+    ph -= floorf(ph);
+    Vector3 hot = rgb(239, 78, 147), cool = rgb(86, 147, 236);
+    float fl = ph * 2 * PI / 1.4f, fh = 0.4f * sinf(ph * 2 * PI);   // periodic flame flicker
     std::vector<Part> P;
     struct Tail { float x, len, amp, ph, r; };
     const Tail tails[7] = { { -0.2f, 0.72f, 0.14f, 0.0f, 0.12f }, { 0.2f, 0.7f, 0.14f, 2.0f, 0.12f }, { 0, 0.95f, 0.1f, 1.0f, 0.15f },
@@ -253,10 +274,11 @@ inline Texture2D cometImp(int N, float ph) {
                       [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
                           float t; sdTentacle(p, { tl.x * 0.4f, 0.3f }, Vector2Normalize({ tl.x, -1 }), tl.len, tl.r, 0.015f, tl.amp, 6.5f, tl.ph + fl * 1.4f, tl.x * 0.15f, &t);
                           c = mix(mix(rgb(255, 200, 230), hot, sstep(0.0f, 0.4f, t)), cool, sstep(0.5f, 1.0f, t));   // white-hot -> pink -> blue tips
-                          e = 0.7f - 0.45f * t;
+                          float filament = 0.5f + 0.5f * sinf(t * 24 - ph * 2 * PI + tl.ph);
+                          e = (0.55f - 0.3f * t) * (0.75f + 0.25f * filament);
                           c = Vector3Scale(c, 0.8f + 0.35f * fbm({ p.x * 12, p.y * 12 }, 3));
                           if (d > -0.015f) e += 0.25f;
-                          cosmicSpeckle(p, c, e, 0.97f, 90);
+                          h += 0.012f * filament * (1 - t);
                           (void)h;
                       } });
     // head (teardrop) with the eye
@@ -268,6 +290,13 @@ inline Texture2D cometImp(int N, float ph) {
                       if (d > -0.03f) { c = rgb(255, 190, 235); e = 0.7f; }
                       (void)h;
                   } });
+    // Swept obsidian cheek plates frame the hot nucleus and give the wisp a face.
+    P.push_back({ [](Vector2 p) { return sdPoly(M(p), { { 0.06f, 0.23f }, { 0.17f, 0.07f },
+                      { 0.32f, 0.22f }, { 0.29f, 0.49f }, { 0.16f, 0.64f }, { 0.19f, 0.35f } }); },
+        rgb(57, 32, 79), 0.37f, 0.10f, 0.045f, 0.35f, 0.9f, 0, 1,
+        [](Vector2, float d, Vector3& c, float&, float& e) {
+            if (d > -0.016f) { c = rgb(240, 113, 178); e = 0.35f; }
+        } });
     Vector2 ec{ 0, 0.45f };
     P.push_back({ [=](Vector2 p) { return sdEllipse(p, ec, { 0.15f, 0.17f }); }, rgb(255, 160, 60), 0.45f, 0.06f, 0.04f, 0.1f, 1.0f, 0.8f, 1,
                   [=](Vector2 p, float, Vector3& c, float& h, float& e) { eyePat(p, ec, 0.165f, rgb(255, 210, 80), rgb(220, 50, 30), c, h, e, 0.13f); } });
@@ -278,11 +307,13 @@ inline Texture2D cometImp(int N, float ph) {
 // A living boulder of basalt plates split by molten seams; a slit eye burns in its core; rock shards orbit it.
 inline Texture2D asteroidBrute(int N, float ph) {
     Vector3 rock = rgb(66, 60, 68), lava = rgb(255, 110, 25);
-    float glow = 1.0f + 0.2f * sinf(ph * 2 * PI), orb = ph * 2 * PI / 9;   // magma pulse + shards orbit one slot per loop
+    float glow = 1.0f + 0.2f * sinf(ph * 2 * PI);
     std::vector<Part> P;
     // orbiting shards
     for (int i = 0; i < 9; ++i) {
-        float a = i * 0.698f + orb, r = 0.78f + 0.1f * hash2((float)i, 3);
+        // Each distinct shard returns to its own pose at the loop seam.
+        float a = i * 2 * PI / 9 + 0.055f * sinf(ph * 2 * PI + i),
+              r = 0.78f + 0.065f * hash2((float)i, 3) + 0.018f * sinf(ph * 2 * PI - i);
         Vector2 cpt{ cosf(a) * r, sinf(a) * r * 0.9f };
         float sz = 0.045f + 0.035f * hash2((float)i, 7);
         P.push_back({ [=](Vector2 p) { Vector2 q = rot(Vector2Subtract(p, cpt), i * 40.0f);
@@ -316,6 +347,15 @@ inline Texture2D asteroidBrute(int N, float ph) {
                       if (seam < sw) { float g = 1 - seam / sw; c = mix(c, mix(lava, rgb(255, 230, 120), g * 0.6f), g); e = std::max(e, g * 1.5f * heat); h -= 0.03f * g; }
                       if (d > -0.02f) c = Vector3Scale(c, 0.7f);
                   } });
+    // Heavy paired brow plates leave a dark recess around the molten eye.
+    P.push_back({ [](Vector2 p) { return sdPoly(M(p), { { 0.04f, -0.29f }, { 0.30f, -0.38f },
+                       { 0.48f, -0.19f }, { 0.32f, 0.03f }, { 0.15f, -0.02f }, { 0.07f, -0.13f } }); },
+        rock, 0.37f, 0.17f, 0.06f, 0.25f, 0.45f, 0, 1,
+        [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
+            c = mix(rgb(43, 47, 60), rgb(123, 115, 118), sat(-p.y * 2));
+            h += 0.04f * fabsf(p.x);
+            if (d > -0.012f) { c = lava; e = 0.45f * glow; }
+        } });
     // the eye socket and eye
     Vector2 ec{ 0, 0.08f };
     P.push_back({ [=](Vector2 p) { return sdEllipse(p, ec, { 0.11f, 0.2f }); }, lava, 0.35f, 0.04f, 0.03f, 0.1f, 1.0f, 1.2f, 1,
@@ -326,7 +366,7 @@ inline Texture2D asteroidBrute(int N, float ph) {
 // ================================== SPLITTER  ->  COSMIC LEVIATHAN ======================================
 // A crowned eye-beast: fin petals fan out behind one great eye, suckered tentacles curl below.
 inline Texture2D cosmicLeviathan(int N, float aph, float scaleDetail = 1) {
-    Vector3 fin = rgb(70, 110, 190), fin2 = rgb(150, 70, 170), tent = rgb(90, 60, 160), suck = rgb(255, 90, 170);
+    Vector3 fin = rgb(58, 132, 171), fin2 = rgb(76, 43, 121), tent = rgb(67, 48, 114), suck = rgb(237, 113, 182);
     float ph = aph * 2 * PI, cf = 1 + 0.18f * sinf(ph);
     std::vector<Part> P;
     // fin petals (crown) fanning upward/outward
@@ -340,9 +380,9 @@ inline Texture2D cosmicLeviathan(int N, float aph, float scaleDetail = 1) {
                           float t; sdTentacle(p, { 0, -0.02f }, dir, len, 0.21f, 0.015f, 0.06f, 3.5f, i * 0.9f + ph, (i - 3) * 0.06f, &t);
                           c = mix(fin2, fin, t);
                           c = Vector3Scale(c, 0.8f + 0.35f * fbm({ p.x * 10, p.y * 10 }, 3));
-                          float rib = fabsf(sinf(t * 22)); if (rib < 0.15f) { h += 0.01f; c = mix(c, rgb(170, 220, 255), 0.4f); }
+                          float rib = fabsf(sinf(t * 22)); if (rib < 0.15f) { h += 0.025f; c = mix(c, rgb(125, 211, 222), 0.4f); }
                           if (d > -0.015f) { c = mix(c, rgb(150, 230, 255), 0.5f); e = 0.35f; }
-                          cosmicSpeckle(p, c, e);
+                          e = std::max(e, 0.12f * (0.5f + 0.5f * sinf(ph - t * 9 + i * 0.6f)));
                       } });
     }
     // tentacles curling below / to the sides
@@ -370,6 +410,17 @@ inline Texture2D cosmicLeviathan(int N, float aph, float scaleDetail = 1) {
                       if (d > -0.02f) c = mix(c, rgb(240, 160, 230), 0.5f);
                       (void)e;
                   } });
+    // Segmented orbital crown sits above the soft mantle and under the eye.
+    for (int i = 0; i < 5; ++i) {
+        float a = (-150.0f + i * 30.0f) * DEG2RAD;
+        Vector2 center{ cosf(a) * 0.25f, 0.02f + sinf(a) * 0.25f };
+        P.push_back({ [=](Vector2 p) { return sdEllipse(p, center, { 0.10f, 0.075f }, -i * 30.0f); },
+            fin2, 0.42f, 0.09f, 0.035f, 0.32f, 0.9f, 0, 1,
+            [=](Vector2, float d, Vector3& c, float&, float& e) {
+                if (d > -0.012f) { c = rgb(116, 197, 208); e = 0.18f; }
+                else { c = mix(fin2, fin, 0.35f); }
+            } });
+    }
     Vector2 ec{ 0, 0.02f };
     P.push_back({ [=](Vector2 p) { return sdCircle(p, ec, 0.17f); }, rgb(80, 220, 255), 0.5f, 0.08f, 0.05f, 0.1f, 1.0f, 0.8f, 1,
                   [=](Vector2 p, float, Vector3& c, float& h, float& e) { eyePat(p, ec, 0.17f, rgb(170, 255, 235), rgb(20, 90, 200), c, h, e, 0.1f); } });

@@ -205,7 +205,7 @@ void Game::updateBullets(float dt) {
             for (int k = 0; k < 3; ++k) {   // energy wake
                 float life = frand(0.18f, 0.35f);
                 parts.push_back({ Vector2Add(b.pos, { frand(-3, 3), frand(4, 10) }), { frand(-18, 18), frand(10, 50) },
-                                  life, life, frand(3, 6), GetRandomValue(0, 2) ? Color{ 255, 90, 40, 255 } : Color{ 255, 200, 120, 255 }, TRAIL });
+                                  life, life, frand(3, 6), GetRandomValue(0, 2) ? Color{ 255, 90, 40, 255 } : Color{ 255, 200, 120, 255 }, PLASMA_TRAIL });
             }
         } else if (b.kind == PB_SPREAD) {
             if (b.age > SPREAD_LIFE) b.pos.y = -100;   // short range: pellets burn out after ~430 px

@@ -3,16 +3,7 @@
 //  The game itself is struct Game (game.h); its code is split by area into game_*.cpp.
 // =============================================================================
 #include "game.h"
-#include "rlgl.h"
-
-// raylib 5.5's TakeScreenshot multiplies Windows framebuffer size by monitor
-// scaling a second time. Read the actual render dimensions for visual checks.
-static void captureFrame(const char* path) {
-    Image frame{ rlReadScreenPixels(GetRenderWidth(), GetRenderHeight()),
-                 GetRenderWidth(), GetRenderHeight(), 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
-    ExportImage(frame, path);
-    UnloadImage(frame);
-}
+#include "selftest.h"
 
 // On laptops with hybrid graphics, ask the NVIDIA (Optimus) and AMD (PowerXpress) drivers
 // to run the game on the discrete, high-performance GPU. Ignored on single-GPU systems.
@@ -336,6 +327,7 @@ struct Loader {
     void finish(Game& game) {
         gfx.glow = spr::glow(64);
         gfx.nebula = spr::nebula(300, 400);
+        gfx.burstLights.load();
         game.loadSfx(sfxPcm);
         game.loadTitleAudio(titleMusicPcm, titleFxPcm);
         game.loadGameMusic(gameMusicPcm);
@@ -425,7 +417,9 @@ extern "C" void __wrap_android_main(struct android_app* app) {
 
 int main(int argc, char** argv) {
     // --selftest: auto-plays for a few seconds, saves a screenshot, exits (for CI/headless checks)
-    bool selftest = argc > 1 && std::string(argv[1]) == "--selftest";
+    SelfTest checks(argc, argv);
+    const bool selftest = checks.enabled();
+    const bool profile = checks.profiling();
 #ifdef STARSWARM_BOT
     bool botWatch = argc > 1 && std::string(argv[1]) == "--watch";   // --watch [seed] [startStage]: one bot game at normal speed
     bool botMode = botWatch || (argc > 1 && std::string(argv[1]) == "--bot");   // --bot [runs] [seed] [startStage]: see bot.h
@@ -449,14 +443,18 @@ int main(int argc, char** argv) {
         __android_log_print(ANDROID_LOG_INFO, "starswarm", "MSAA 4x: %d matching EGL configs -> %s", n, msaa ? "on" : "off");
     }
 #endif
-    SetConfigFlags((botFast ? 0 : FLAG_VSYNC_HINT) | FLAG_WINDOW_RESIZABLE | (msaa ? FLAG_MSAA_4X_HINT : 0));   // bot: uncapped
+    SetConfigFlags((botFast || profile ? 0 : FLAG_VSYNC_HINT) | FLAG_WINDOW_RESIZABLE | (msaa ? FLAG_MSAA_4X_HINT : 0));   // bot/profile: uncapped
     InitWindow(TOUCH_UI ? 0 : W, TOUCH_UI ? 0 : H, "Star Swarm");   // Android: 0x0 = the display's native size (sharp, no upscaling)
 #ifdef __ANDROID__
     raylibAppCmd = GetAndroidApp()->onAppCmd;
     GetAndroidApp()->onAppCmd = appCmdHook;
 #else   // desktop window sizing (on a phone raylib always runs full screen)
     SetWindowMinSize(W / 2, H / 2);
-    if (selftest) SetWindowSize(960, 1100);   // exercise scaling + letterboxing
+    if (selftest) {   // exercise scaling + letterboxing; optional aspect-ratio overrides for UI review
+        int width = getenv("SS_WIDTH") ? std::clamp(atoi(getenv("SS_WIDTH")), W / 2, 3840) : 960;
+        int height = getenv("SS_HEIGHT") ? std::clamp(atoi(getenv("SS_HEIGHT")), H / 2, 2160) : 1100;
+        SetWindowSize(width, height);
+    }
     else {
         // Size the window to ~88% of the monitor height (3:4 aspect) and centre it.
         int m = GetCurrentMonitor();
@@ -470,8 +468,8 @@ int main(int argc, char** argv) {
 #endif
     SetExitKey(KEY_NULL);   // ESC handled manually (closes the debug dialog instead of quitting)
     if (!botFast) InitAudioDevice();   // the bot plays silently (sounds and music load as no-ops without a device)
-    SetTargetFPS(botFast ? 0 : 60);
-    SetRandomSeed((unsigned)std::time(nullptr));
+    SetTargetFPS(botFast || profile ? 0 : 60);
+    SetRandomSeed(profile ? 7u : (unsigned)std::time(nullptr));
 
     static Game game;
 #ifdef __ANDROID__
@@ -501,17 +499,8 @@ int main(int argc, char** argv) {
         return 0;
     }
 #endif
-    if (selftest) {
-        int st = (argc > 3 && isdigit((unsigned char)argv[3][0])) ? atoi(argv[3]) : 1;
-        if (argc > 3 && std::string(argv[3]) == "boss") st = CYCLE;
-        if (argc > 3 && std::string(argv[3]) == "dialog") { game.stageDialog = true; game.dlgText = "35"; }
-        else if (argc > 3 && std::string(argv[3]) == "title") { /* stay on the title screen */ }
-        else { game.debugRun = st != 1; game.newGame(st); }
-        if (argc > 4) { game.boss.hp = std::min(game.boss.hp, (float)atof(argv[4])); }   // optional: cap boss HP
-    }
+    checks.setup(game);
 
-    int frame = 0;
-    int shotFrame = (selftest && argc > 2) ? atoi(argv[2]) : 900;
     while (!WindowShouldClose()) {
         bool padBack = game.padPressed(GAMEPAD_BUTTON_MIDDLE_LEFT);   // controller Back / View = Esc (never quits)
 #ifdef __ANDROID__
@@ -527,17 +516,8 @@ int main(int argc, char** argv) {
         if (IsKeyPressed(KEY_F11) || ((IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT)) && IsKeyPressed(KEY_ENTER)))
             ToggleBorderlessWindowed();
         float dt = std::min(GetFrameTime(), 1.0f / 30.0f);
-        if (selftest) {
-            dt = 1.0f / 60.0f;
-            game.autoFire = !getenv("SS_NOFIRE");
-            if (frame == 0 && getenv("SS_WEAPON")) { game.weapon = std::clamp(atoi(getenv("SS_WEAPON")), 0, W_COUNT - 1);
-                game.wlevel = getenv("SS_LEVEL") ? std::clamp(atoi(getenv("SS_LEVEL")), 0, 3) : 0; }
-            game.player.x = W / 2.0f + sinf(frame * 0.02f) * 200;
-            if (getenv("SS_GOD")) game.invuln = 0.05f;   // selftest-only invulnerability
-            if (getenv("SS_ESC") && frame == atoi(getenv("SS_ESC"))) { game.openEscMenu(); if (getenv("SS_ESCSEL")) game.escSel = atoi(getenv("SS_ESCSEL")); }
-            if (getenv("SS_ESCDO") && frame == atoi(getenv("SS_ESCDO"))) game.escChoose(game.escSel);
-        }
-        if (selftest && argc > 3 && std::string(argv[3]) == "break" && frame == shotFrame - 6 && game.shield) game.breakShield({ game.player.x, game.player.y - SHIELD_RADIUS });
+        checks.prepareFrame(game, dt);
+        double profileStart = profile ? GetTime() : 0;
         game.update(dt * game.timeScale());   // boss-kill slow motion
         game.tickRealTime(dt);
         game.updateTitleAudio(dt);
@@ -545,10 +525,11 @@ int main(int argc, char** argv) {
         if (game.quitRequested) break;
         if (game.paused || game.escMenu || game.mode != PLAYING || !game.playerAlive) game.stopLaserLoop();   // beam hum never outlives the beam
         game.draw();
-        if (selftest && getenv("SS_SEQ") && frame >= shotFrame - atoi(getenv("SS_SEQ"))) captureFrame(TextFormat("seq%03d.png", frame));
-        if (selftest && ++frame == shotFrame) { captureFrame("selftest.png"); break; }
+        checks.recordFrame(game, profileStart);
+        if (checks.finishFrame()) break;
     }
 
+    checks.writeReport();
     if (game.score >= game.hiScore) game.saveHiScore();
     if (game.customFont) UnloadFont(game.font);
     gfx.unload();

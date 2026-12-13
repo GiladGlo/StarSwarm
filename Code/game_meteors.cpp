@@ -223,7 +223,7 @@ void Game::updateMeteors(float dt) {
 
 void Game::drawOutpost(const Meteor& m, float S) {
     const Texture2D& rock = gfx.meteor[m.variant];
-    m3d::draw(rock, 0, { m.pos.x + S * 0.12f, m.pos.y + S * 0.18f }, S * 0.95f, m.rot, Color{ 0, 0, 0, 110 }, false);
+    m3d::draw(rock, 0, m.pos, S * 1.025f, m.rot, Color{ 0, 0, 0, 65 }, false);
     m3d::draw(rock, 0, m.pos, S, m.rot, WHITE, false);
     const Texture2D& st = gfx.outpost;
     DrawTexturePro(st, { 0, 0, (float)st.width, (float)st.height }, { m.pos.x, m.pos.y, S, S }, { S / 2, S / 2 }, m.rot, WHITE);
@@ -284,7 +284,7 @@ void Game::drawMeteors() {
         if (m.outpost) continue;                    // drawn last, on top of the field
         float tilt = (float)((m.id * 53) % 40 - 20);   // fixed per-rock orientation; the tumble is in the atlas
         const Texture2D& tex = gfx.meteor[m.variant];
-        m3d::draw(tex, m.rot, { m.pos.x + S * 0.12f, m.pos.y + S * 0.18f }, S * 0.95f, tilt, Color{ 0, 0, 0, 110 }, false);   // shadow
+        m3d::draw(tex, m.rot, m.pos, S * 1.025f, tilt, Color{ 0, 0, 0, 65 }, false);   // tight ambient silhouette
         m3d::draw(tex, m.rot, m.pos, S, tilt);
         if (m.volatileRock()) {
             float pl = 0.5f + 0.5f * sinf(time * 3.5f + m.id);

@@ -9,6 +9,7 @@
 #include "raymath.h"
 #include "sprites.h"
 #include "meteor3d.h"
+#include "burst_lighting.h"
 #include "monsters.h"
 #include "sfxsynth.h"
 #include "titlemusic.h"
@@ -105,6 +106,7 @@ inline std::vector<Vector2> buildPath(const std::vector<Vector2>& ctrl) {
 //  Rendered ship textures (generated at startup by sprites.h)
 // ----------------------------------------------------------------------------
 struct Gfx {
+    lighting::BurstLights burstLights;
     static constexpr int PLAYER_FRAMES = 9, PLAYER_CENTER = PLAYER_FRAMES / 2;
     static constexpr float PLAYER_ROLL_STEP = 60.0f / (PLAYER_FRAMES - 1);
     Texture2D playerRoll[PLAYER_FRAMES]{};              // -30..+30 degrees, in 7.5-degree steps
@@ -123,7 +125,7 @@ struct Gfx {
     bool planetLoaded[10]{};
     Texture2D bossTex[10]{};
     Texture2D bossIcon[10]{};                          // small boss portraits for the title-screen roster
-    std::vector<unsigned char> bossMask[10];          // alpha masks for pixel-accurate hit tests
+    std::vector<unsigned char> bossMask[10];          // solid hull coverage, independent of visual glow
     bool bossLoaded[10]{};
     void ensureBoss(int i) {
         if (bossLoaded[i]) return;
@@ -132,6 +134,7 @@ struct Gfx {
     }
     // (filled in by the startup loader: generated on first run, then from the cache)
     void unload() {
+        burstLights.unload();
         for (int i = 0; i < PLAYER_FRAMES; ++i) if (i != PLAYER_CENTER) UnloadTexture(playerRoll[i]);
         for (int k = 0; k < MON_COUNT; ++k)
             for (int f = 0; f < monsterFrames(k); ++f) UnloadTexture(mon[k][f]);
@@ -186,21 +189,24 @@ static const std::vector<Formation> FORMATIONS = {
 };
 
 // Draw a ship texture centred at pos, `size` logical units wide, rotated, with a soft drop shadow.
-inline void drawShip(const Texture2D& t, Vector2 pos, float size, float angleDeg, bool shadow = true, Color tint = WHITE);
+inline void drawShip(const Texture2D& t, Vector2 pos, float size, float angleDeg, bool shadow = true, Color tint = WHITE, Vector2 proportions = { 1, 1 });
 // Animated monster: cross-fades the two nearest of its looping frames (ph = 0..1), shadow drawn once.
-inline void drawMonster(const Texture2D* frames, int n, float ph, Vector2 pos, float size, float angleDeg, Color tint = WHITE) {
+inline void drawMonster(const Texture2D* frames, int n, float ph, Vector2 pos, float size, float angleDeg, Color tint = WHITE, Vector2 proportions = { 1, 1 }) {
     float x = (ph - floorf(ph)) * n; int i0 = (int)x % n, i1 = (i0 + 1) % n; float a = x - floorf(x);
-    drawShip(frames[i0], pos, size, angleDeg, true, tint);
-    if (a > 0.02f) drawShip(frames[i1], pos, size, angleDeg, false, Color{ tint.r, tint.g, tint.b, (unsigned char)(tint.a * a) });
+    drawShip(frames[i0], pos, size, angleDeg, true, tint, proportions);
+    if (a > 0.02f) drawShip(frames[i1], pos, size, angleDeg, false, Color{ tint.r, tint.g, tint.b, (unsigned char)(tint.a * a) }, proportions);
 }
-inline void drawShip(const Texture2D& t, Vector2 pos, float size, float angleDeg, bool shadow, Color tint) {
+inline void drawShip(const Texture2D& t, Vector2 pos, float size, float angleDeg, bool shadow, Color tint, Vector2 proportions) {
     Rectangle src{ 0, 0, (float)t.width, (float)t.height };
+    float width = size * proportions.x, height = size * proportions.y;
     if (shadow)
         // Tight ambient silhouette separates the hull from gas and particles;
         // an offset drop shadow looks like a ship floating above a flat surface.
-        DrawTexturePro(t, src, { pos.x, pos.y, size * 1.035f, size * 1.035f },
-                       { size * 0.5175f, size * 0.5175f }, angleDeg, Color{ 0, 3, 10, (unsigned char)(tint.a * 0.42f) });
-    DrawTexturePro(t, src, { pos.x, pos.y, size, size }, { size / 2, size / 2 }, angleDeg, tint);
+        DrawTexturePro(t, src, { pos.x, pos.y, width * 1.035f, height * 1.035f },
+                       { width * 0.5175f, height * 0.5175f }, angleDeg, Color{ 0, 3, 10, (unsigned char)(tint.a * 0.42f) });
+    bool illuminated = gfx.burstLights.affects(pos, std::max(width, height) * 0.72f) && gfx.burstLights.begin();
+    DrawTexturePro(t, src, { pos.x, pos.y, width, height }, { width / 2, height / 2 }, angleDeg, tint);
+    if (illuminated) EndShaderMode();
 }
 
 inline void drawGlow(Vector2 pos, float radius, Color c);
@@ -210,24 +216,24 @@ static const char* WNAME[W_COUNT] = { "PHOTON TORPEDO", "SPREAD CANNON", "PULSE 
 static const Color WCOL[W_COUNT] = { { 255, 110, 50, 255 }, { 255, 160, 40, 255 }, { 70, 220, 255, 255 }, { 110, 255, 120, 255 }, { 190, 110, 255, 255 } };
 static const Color UPG_COL = { 255, 215, 60, 255 };
 // Weapon icons for packages and the HUD indicator. k: 0 photon 1 spread 2 pulse 3 homing 4 ion 5 upgrade
-inline void weaponIcon(int k, Vector2 c, float s, Color col) {
+inline void weaponIcon(int k, Vector2 c, float s, Color col, Color ink = WHITE) {
     float w = s * 0.12f;
     switch (k) {
-        case 0: drawGlow(c, s * 0.5f, col); DrawCircleV(c, s * 0.22f, WHITE); break;
+        case 0: drawGlow(c, s * 0.5f, col); DrawCircleV(c, s * 0.22f, ink); break;
         case 1: for (int i = -1; i <= 1; i++) { float a = (-90 + i * 28) * DEG2RAD;
-                    DrawLineEx({ c.x, c.y + s * 0.38f }, { c.x + cosf(a) * s * 0.55f, c.y + s * 0.38f + sinf(a) * s * 0.75f }, w, WHITE); } break;
-        case 2: DrawRectangleRounded({ c.x - w * 0.9f, c.y - s * 0.42f, w * 1.8f, s * 0.84f }, 1, 6, WHITE); break;
-        case 3: { DrawRing({ c.x + s * 0.1f, c.y + s * 0.1f }, s * 0.26f, s * 0.26f + w, 180, 330, 16, WHITE);
+                    DrawLineEx({ c.x, c.y + s * 0.38f }, { c.x + cosf(a) * s * 0.55f, c.y + s * 0.38f + sinf(a) * s * 0.75f }, w, ink); } break;
+        case 2: DrawRectangleRounded({ c.x - w * 0.9f, c.y - s * 0.42f, w * 1.8f, s * 0.84f }, 1, 6, ink); break;
+        case 3: { DrawRing({ c.x + s * 0.1f, c.y + s * 0.1f }, s * 0.26f, s * 0.26f + w, 180, 330, 16, ink);
                   Vector2 t{ c.x + s * 0.1f + s * 0.32f * cosf(330 * DEG2RAD), c.y + s * 0.1f + s * 0.32f * sinf(330 * DEG2RAD) };
                   Vector2 a{ t.x + s * 0.16f, t.y - s * 0.06f }, b{ t.x - s * 0.12f, t.y - s * 0.12f }, d{ t.x - s * 0.02f, t.y + s * 0.14f };
-                  DrawTriangle(a, b, d, WHITE); DrawTriangle(a, d, b, WHITE); break; }
+                  DrawTriangle(a, b, d, ink); DrawTriangle(a, d, b, ink); break; }
         case 4: { Vector2 z[6] = { { c.x + s * 0.08f, c.y - s * 0.45f }, { c.x - s * 0.18f, c.y + s * 0.02f }, { c.x + s * 0.04f, c.y + s * 0.02f },
                                    { c.x - s * 0.1f, c.y + s * 0.45f }, { c.x + s * 0.2f, c.y - s * 0.08f }, { c.x - s * 0.02f, c.y - s * 0.08f } };
-                  for (int i = 0; i < 5; i++) { DrawLineEx(z[i], z[i + 1], w, WHITE); }
+                  for (int i = 0; i < 5; i++) { DrawLineEx(z[i], z[i + 1], w, ink); }
                   break; }
         default: for (int i = 0; i < 2; i++) { float y = c.y + s * 0.12f - i * s * 0.32f;
-                    DrawLineEx({ c.x - s * 0.32f, y + s * 0.2f }, { c.x, y - s * 0.08f }, w * 1.2f, WHITE);
-                    DrawLineEx({ c.x, y - s * 0.08f }, { c.x + s * 0.32f, y + s * 0.2f }, w * 1.2f, WHITE); } break;
+                    DrawLineEx({ c.x - s * 0.32f, y + s * 0.2f }, { c.x, y - s * 0.08f }, w * 1.2f, ink);
+                    DrawLineEx({ c.x, y - s * 0.08f }, { c.x + s * 0.32f, y + s * 0.2f }, w * 1.2f, ink); } break;
     }
 }
 // Falling package: spinning hexagonal pod in the content colour, icon in the middle, orbiting beacons
@@ -287,6 +293,7 @@ struct Enemy {
     float  sx = 0, sy = 0;      // formation slot (grid units from the formation centre)
     Vector2 pos{ 0, -100 }, prev{ 0, -100 };
     float  angle = 0, delay = 0, speed = 260, shootTimer = 0;
+    float  bank = 0, motionT = 0, motionRate = 1; // presentation only; never used by paths or collisions
     std::vector<Vector2> path;
     size_t seg = 0;
     int    shotsLeft = 0;
@@ -307,8 +314,9 @@ enum PBKind { PB_PHOTON = 0, PB_SPREAD = 1, PB_HOMING = 3, PB_ION = 4, PB_DRONE 
 struct Package   { Vector2 pos; int content; float t; };   // content: W_SPREAD..W_ION, or -1 = upgrade
 struct Lightning { Vector2 a, b; float life; unsigned seed; };
 struct Bullet   { Vector2 pos, vel; int kind = 0; float age = 0; float aux = 0; };   // aux: hue (spiral) / rock variant (meteor)
-enum PKind { SPARK, FLASH, SMOKE, DEBRIS, TRAIL, EMBER, HULL };   // HULL: debris with no drag (flies off screen)
-struct Particle { Vector2 pos, vel; float life, maxLife, size; Color col; PKind kind = SPARK; float rot = 0, spin = 0; };
+enum PKind { SPARK, FLASH, SMOKE, DEBRIS, TRAIL, EMBER, HULL, PHOTON_FLASH, ION_FLASH, PLASMA_TRAIL }; // HULL: no drag
+inline bool flashParticle(PKind kind) { return kind == FLASH || kind == PHOTON_FLASH || kind == ION_FLASH; }
+struct Particle { Vector2 pos, vel; float life, maxLife, size; Color col; PKind kind = SPARK; float rot = 0, spin = 0; int visualLevel = 0; };
 struct Ring     { Vector2 pos; float life, maxLife, radius; Color col; };
 struct Warning  { float x, t; };                         // Meteor Storm entry marker
 struct Popup    { Vector2 pos; float life; std::string text; };
@@ -355,7 +363,7 @@ struct Boss {
     Vector2 muzzle() const { return W2(D().muzzle); }
     Vector2 turret(int i) const { const auto& tu = D().turrets; return W2({ tu[i % tu.size()].x, tu[i % tu.size()].y + 0.2f }); }
     int turrets() const { return (int)D().turrets.size(); }
-    bool hitTest(Vector2 p) const {           // pixel-accurate test against the rendered sprite's alpha
+    bool hitTest(Vector2 p) const {           // pixel-accurate test against solid hull coverage
         const auto& m = gfx.bossMask[index];
         if (m.empty()) return false;
         float u = (p.x - pos.x) / size() + 0.5f, v = (p.y - pos.y) / size() + 0.5f;
@@ -408,7 +416,7 @@ struct Game {
     std::vector<int> weaponBag;                 // shuffle bag of weapon drops: each class once before any repeats
     int   lastOffered = -1;                     // last weapon class a Courier carried (never offered twice in a row)
     int   weapon = W_PHOTON, wlevel = 0;        // current weapon class and upgrade level (0..3)
-    float heat = 0, laserTick = 0, laserTop = 0;
+    float heat = 0, laserTick = 0, laserTop = 0, laserContact = 0; // contact is presentation-only
     bool  overheated = false, laserOn = false;
     bool  autoFire = false;                     // selftest: hold the trigger
 #ifdef STARSWARM_BOT
@@ -731,7 +739,7 @@ struct Game {
     void drawWeaponIndicator();
 
     // Jagged lightning segment (Ion Burst chain)
-    void drawZap(Vector2 a, Vector2 b, unsigned seed, Color c, float w, unsigned char alpha);
+    void drawZap(Vector2 a, Vector2 b, unsigned seed, Color c, float w, unsigned char alpha, bool branches = false);
 
     std::vector<Vector2> pendingSplits;
     int enemyPoints(EType t, bool diving) const;

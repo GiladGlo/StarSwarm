@@ -56,8 +56,22 @@ void Game::drawPlayerShip() {
         drawGlow({ pos.x - 0.5f, pos.y + (-0.46f + 0.36f * u) * S / 2 }, S * 0.05f, Color{ 255, 255, 255, (unsigned char)(200 * sinf(u * PI) * fade) }); }
     if (muzzleT > 0) {                                        // gun-muzzle flashes
         float k = muzzleT / 0.07f;
+        float power = 0.85f + wlevel * 0.15f;
+        Color color = WCOL[weapon];
         for (float sx : { -1.f, 1.f }) { Vector2 m{ pos.x + sx * 12.5f * cr, pos.y - 10 };
-            drawGlow(m, S * 0.09f * k, Color{ 255, 170, 90, 220 }); drawGlow(m, S * 0.035f * k, Color{ 255, 240, 220, 255 }); }
+            drawGlow(m, S * 0.13f * k, Color{ color.r, color.g, color.b, (unsigned char)(165 * k * fade) });
+            DrawLineEx(m, { m.x, m.y - 8 * k }, 1.5f, Color{ 237, 250, 255, (unsigned char)(220 * k * fade) });
+            if (weapon == W_PHOTON) {
+                DrawLineEx({ m.x - 2.4f * power, m.y + 1 }, { m.x, m.y - 11 * k * power }, 0.8f,
+                    Color{ 255, 170, 79, (unsigned char)(180 * k * fade) });
+                DrawLineEx({ m.x + 2.4f * power, m.y + 1 }, { m.x, m.y - 11 * k * power }, 0.8f,
+                    Color{ 255, 170, 79, (unsigned char)(180 * k * fade) });
+            } else if (weapon == W_ION) {
+                float r = (3 + wlevel * 0.6f) * (1.5f - k * 0.5f);
+                DrawRing(m, r, r + 0.8f, time * 180, time * 180 + 250, 20,
+                    Color{ 199, 136, 255, (unsigned char)(160 * k * fade) });
+            }
+            drawGlow(m, S * 0.035f * k, Color{ 255, 240, 220, (unsigned char)(235 * k * fade) }); }
     }
     EndBlendMode();
 }

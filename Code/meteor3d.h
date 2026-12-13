@@ -104,19 +104,25 @@ void main() {
     float bowl = crater;
     vec3 n = R * nObj;                                              // world-space normal
     vec3 s = q + vec3(seed);
-    // albedo: mottled rock, darker crater floors, fine grit
+    // Object-space mineral strata stay attached to the rock as it tumbles.
     float m = fbm(s * 3.0 + 5.0, 4);
-    vec3 col = rockCol * (0.62 + 0.62 * m) * (1.0 - 0.22 * bowl) * (0.92 + 0.16 * vnoise(s * 28.0));
+    float strata = 0.5 + 0.5 * sin(dot(q, vec3(5.0, 11.0, 4.0)) + fbm(s * 4.0, 2) * 5.0);
+    float mineral = smoothstep(0.68, 0.84, fbm(s * 9.0 + 23.0, 2));
+    vec3 col = mix(rockCol * 0.68, rockCol * 1.22, m);
+    col = mix(col, rockCol * vec3(0.70, 0.86, 1.12), strata * 0.30);
+    col = mix(col, vec3(0.53, 0.61, 0.65), mineral * 0.45);
+    col *= (1.0 - 0.30 * bowl) * (0.91 + 0.18 * vnoise(s * 28.0));
     float emis = 0.0;
     if (magma > 0.5) {
         float fq = hot > 0.5 ? 1.4 : 1.0;
         vec3 w = s * 1.6 * fq + 11.0;
         w += vec3(fbm(w, 2), fbm(w + 3.1, 2), fbm(w + 7.7, 2)) * 1.2;           // domain warp -> flowing cracks
         float v = abs(vnoise(w) * 2.0 - 1.0);
-        float glow = smoothstep(hot > 0.5 ? 0.09 : 0.07, 0.0, v);
-        float halo = smoothstep(hot > 0.5 ? 0.30 : 0.22, 0.0, v);
-        col = mix(col * (1.0 - 0.35 * halo), lavaCol, glow);
-        emis = (hot > 0.5 ? 1.8 : 1.35) * glow + 0.25 * halo * (1.0 - glow);
+        float glow = 1.0 - smoothstep(0.0, hot > 0.5 ? 0.09 : 0.07, v);
+        float halo = 1.0 - smoothstep(0.0, hot > 0.5 ? 0.30 : 0.22, v);
+        vec3 molten = mix(lavaCol * 0.65, vec3(1.0, 0.76, 0.34), glow * glow);
+        col = mix(col * (1.0 - 0.35 * halo), molten, glow);
+        emis = (hot > 0.5 ? 1.5 : 1.1) * glow + 0.20 * halo * (1.0 - glow);
         if (hot > 0.5) emis = max(emis, 0.14);
     }
     // ambient occlusion from the distance field
@@ -126,11 +132,17 @@ void main() {
     vec3 L = normalize(vec3(-0.45, -0.65, 0.75));
     float diff = clamp((dot(n, L) + 0.08) / 1.08, 0.0, 1.0);
     vec3 H = normalize(L + vec3(0, 0, 1));
-    float spec = pow(max(dot(n, H), 0.0), 24.0) * 0.10;
+    float spec = pow(max(dot(n, H), 0.0), 20.0 + mineral * 35.0) * (0.07 + mineral * 0.18);
     float fres = pow(1.0 - clamp(n.z, 0.0, 1.0), 2.2);
     vec3 env = mix(vec3(0.04, 0.05, 0.12), vec3(0.59, 0.69, 0.9), clamp(0.5 - 0.6 * n.y, 0.0, 1.0));
-    vec3 c = col * (0.16 + 0.95 * diff) * ao + col * env * 0.12 * ao + vec3(spec) * ao + rimCol * fres * 0.30 * ao + lavaCol * emis;
-    finalColor = vec4(min(c, vec3(1.0)), alpha);
+    float fill = max(dot(n, normalize(vec3(0.65, 0.35, 0.45))), 0.0);
+    vec3 c = col * (0.15 + 0.95 * diff) * ao + col * env * 0.12 * ao
+        + col * vec3(0.25, 0.44, 0.68) * fill * 0.35 * ao
+        + vec3(spec) * ao + rimCol * fres * 0.24 * ao + lavaCol * emis;
+    // Compress highlights together to retain the orange/red hue of molten seams.
+    float peak = max(c.r, max(c.g, c.b));
+    c /= 1.0 + max(peak - 0.75, 0.0);
+    finalColor = vec4(c, alpha);
 }
 )";
 
@@ -173,7 +185,7 @@ inline Texture2D atlas(int variant, const Texture2D* fallback = nullptr, Image* 
             float rect[4] = { cell.x / Wd, cell.y / Ht, (float)CELL / Wd, (float)CELL / Ht };
             float fr = (float)f, frs = (float)FRAMES, mg = P.magma, ht = P.hot, px = 2.0f / CELL;
             Vector3 lava = P.hot ? Vector3{ 1.0f, 0.42f, 0.18f } : Vector3{ 1.0f, 0.45f, 0.1f };
-            Vector3 rim = P.hot ? Vector3{ 1.0f, 0.5f, 0.35f } : P.magma ? Vector3{ 1.0f, 0.55f, 0.3f } : Vector3{ 0.67f, 0.63f, 0.59f };
+            Vector3 rim = P.hot ? Vector3{ 1.0f, 0.5f, 0.35f } : P.magma ? Vector3{ 0.75f, 0.60f, 0.50f } : Vector3{ 0.43f, 0.63f, 0.78f };
             SetShaderValue(sh, GetShaderLocation(sh, "cellRect"), rect, SHADER_UNIFORM_VEC4);
             SetShaderValue(sh, GetShaderLocation(sh, "frame"), &fr, SHADER_UNIFORM_FLOAT);
             SetShaderValue(sh, GetShaderLocation(sh, "frames"), &frs, SHADER_UNIFORM_FLOAT);

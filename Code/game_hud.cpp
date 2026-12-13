@@ -84,8 +84,8 @@ void Game::drawMedalGlyph(int g, Vector2 c, float s, Color col) {
         case 2: DrawRing(c, s * 0.3f, s * 0.42f, 0, 360, 24, col);                                                  // crosshair
                 DrawLineEx({ c.x - s * 0.6f, c.y }, { c.x + s * 0.6f, c.y }, s * 0.1f, col); DrawLineEx({ c.x, c.y - s * 0.6f }, { c.x, c.y + s * 0.6f }, s * 0.1f, col); break;
         case 3: DrawPoly(c, 7, s * 0.45f, 12, col); break;                                                        // rock
-        case 4: weaponIcon(4, c, s * 1.2f, col); break;                                                           // lightning
-        case 5: weaponIcon(5, c, s * 1.2f, col); break;                                                           // chevrons
+        case 4: weaponIcon(4, c, s * 1.2f, col, col); break;                                                      // lightning
+        case 5: weaponIcon(5, c, s * 1.2f, col, col); break;                                                      // chevrons
         case 6: DrawPoly(c, 4, s * 0.5f, 45, col); DrawPoly(c, 4, s * 0.25f, 45, Color{ 30, 30, 40, 255 }); break; // diamond
         default: { Vector2 p[5] = { { c.x - s * 0.5f, c.y + s * 0.3f }, { c.x - s * 0.5f, c.y - s * 0.3f }, { c.x - s * 0.15f, c.y },
                                     { c.x + s * 0.15f, c.y - s * 0.45f }, { c.x + s * 0.5f, c.y - s * 0.3f } };     // crown
@@ -103,7 +103,9 @@ void Game::drawMedal(int id, Vector2 c, float r, bool unlocked, float glowA) {
     DrawCircleV(c, r, unlocked ? Color{ 150, 110, 30, 255 } : Color{ 50, 52, 62, 255 });
     DrawCircleV(c, r * 0.86f, unlocked ? Color{ 255, 205, 70, 255 } : Color{ 70, 72, 84, 255 });
     DrawCircleV(c, r * 0.68f, unlocked ? Color{ 40, 32, 18, 255 } : Color{ 38, 39, 48, 255 });
-    if (unlocked) { drawMedalGlyph(m.glyph, c, r * 0.95f, m.col); DrawCircleV({ c.x - r * 0.45f, c.y - r * 0.5f }, r * 0.12f, Color{ 255, 250, 220, 200 }); }
+    drawMedalGlyph(m.glyph, c, r * 0.95f, unlocked ? m.col : Color{ 87, 105, 122, 255 });
+    DrawRing(c, r * 0.86f, r * 0.95f, 205, 270, 16, unlocked ? Color{ 255, 239, 173, 200 } : Color{ 109, 128, 144, 120 });
+    if (unlocked) DrawCircleV({ c.x - r * 0.45f, c.y - r * 0.5f }, r * 0.12f, Color{ 255, 250, 220, 200 });
 }
 
 void Game::drawMedalButton() {
@@ -122,24 +124,33 @@ void Game::drawOverlays() {
     BeginMode2D(cam);
     if (toast) {
         Rectangle r{ W / 2.0f - 165, ty, 330, 56 };
-        DrawRectangleRounded(r, 0.35f, 8, Color{ 30, 24, 8, 235 }); DrawRectangleRoundedLinesEx(r, 0.35f, 8, 1.8f, Color{ 255, 215, 60, 255 });
+        visual::panel(r, Color{ 233, 194, 105, 255 });
         drawMedal(medalToasts.front(), { r.x + 34, r.y + 34 }, 15, true, 0.8f + 0.2f * sinf(time * 6));
     }
     if (sectorPanel) {
         DrawRectangle(0, 0, W, H, Color{ 0, 0, 10, (unsigned char)(120 * pa) });
         Rectangle r{ W / 2.0f - 210, 190, 420, 352 };
-        DrawRectangleRounded(r, 0.08f, 8, Color{ 14, 14, 32, (unsigned char)(235 * pa) });
-        DrawRectangleRoundedLinesEx(r, 0.08f, 8, 2, Color{ 255, 140, 200, PA });
+        visual::panel(r, visual::ice, pa);
+        for (int i = 0; i < 5; ++i)
+            DrawLineEx({ r.x + 34, 302 + i * 26.0f }, { r.x + r.width - 34, 302 + i * 26.0f }, 1, Color{ 65, 101, 126, (unsigned char)(55 * pa) });
         int n = std::min(6, (int)sectorMedals.size());
         for (int i = 0; i < n; ++i) drawMedal(sectorMedals[i], { W / 2.0f - (n - 1) * 25.0f + i * 50.0f, r.y + 292 }, 14, true, 0.6f);
     }
     if (medalsOpen) {
         DrawRectangle(0, 0, W, H, Color{ 0, 0, 8, 215 });
-        DrawRectangleRounded(MEDAL_PANEL, 0.05f, 8, Color{ 14, 14, 32, 245 });
-        DrawRectangleRoundedLinesEx(MEDAL_PANEL, 0.05f, 8, 2, Color{ 255, 215, 60, 255 });
+        visual::panel(MEDAL_PANEL, Color{ 233, 194, 105, 255 });
         for (int i = 0; i < MD_COUNT; ++i) { Vector2 c = medalCell(i);
-            if (i == medalSel) DrawRectangleRounded({ c.x - 60, c.y - 52, 120, 106 }, 0.15f, 6, Color{ 255, 215, 60, 40 });
-            drawMedal(i, c, 22, medal[i], i == medalSel ? 0.7f : 0); }
+            Rectangle cell{ c.x - 60, c.y - 52, 120, 106 };
+            DrawRectangleRounded(cell, 0.10f, 6, i == medalSel ? Color{ 32, 52, 65, 245 } : Color{ 12, 23, 36, 200 });
+            if (i == medalSel) DrawRectangleRoundedLinesEx(cell, 0.10f, 6, 1.2f, Color{ 233, 194, 105, 210 });
+            drawMedal(i, c, 22, medal[i], i == medalSel ? 0.7f : 0);
+            if (!medal[i]) {
+                Vector2 lock{ c.x + 19, c.y + 14 };
+                DrawRing({ lock.x, lock.y - 3 }, 3, 4, 180, 360, 12, visual::muted);
+                DrawRectangleRounded({ lock.x - 5, lock.y - 3, 10, 8 }, 0.2f, 4, visual::muted);
+                DrawCircleV({ lock.x, lock.y }, 1, Color{ 12, 23, 36, 255 });
+            }
+        }
     }
     EndMode2D();
     if (toast) {
@@ -147,13 +158,14 @@ void Game::drawOverlays() {
         text(medalDefs()[medalToasts.front()].name, W / 2.0f - 112, ty + 25, 20, RAYWHITE);
     }
     if (sectorPanel) {
-        drawCentered(TextFormat("SECTOR %d CLEARED", panelSector), 206, 30, Color{ 255, 140, 200, PA });
+        drawCentered(TextFormat("SECTOR %d CLEARED", panelSector), 206, 30, Color{ 116, 223, 244, PA });
         drawCentered(TextFormat("%s DESTROYED", panelBoss.c_str()), 244, 14, Color{ 200, 200, 220, PA });
         auto mmss = [](float s) { int t = (int)s; return TextFormat("%d:%02d", t / 60, t % 60); };
         const char* L[5] = { "Sector time", "Accuracy", "Ships lost", "Outposts destroyed", "Boss time" };
         std::string V[5] = { mmss(panelTime), TextFormat("%d%%", panelAcc), TextFormat("%d", panelShips), TextFormat("%d / 3", panelOutposts), mmss(panelBossT) };
         for (int i = 0; i < 5; ++i) { text(L[i], W / 2.0f - 170, 278 + i * 26.0f, 16, Color{ 170, 175, 200, PA });
-                                      text(V[i].c_str(), W / 2.0f + 110, 278 + i * 26.0f, 16, Color{ 255, 255, 255, PA }); }
+                                      float width = MeasureTextEx(font, V[i].c_str(), 16 * scale, customFont ? 16 * scale * 0.04f : 16 * scale / 10).x / scale;
+                                      text(V[i].c_str(), W / 2.0f + 170 - width, 278 + i * 26.0f, 16, Color{ 255, 255, 255, PA }); }
         text("SECTOR BONUS", W / 2.0f - 170, 412, 18, Color{ 255, 215, 60, PA });
         text(TextFormat("+%d", panelBonus), W / 2.0f + 90, 412, 18, Color{ 255, 215, 60, PA });
         drawCentered(sectorMedals.empty() ? "NO NEW MEDALS" : "MEDALS EARNED", 440, 11, Color{ 170, 175, 200, PA });
@@ -162,25 +174,25 @@ void Game::drawOverlays() {
     if (medalsOpen) {
         drawCentered(TextFormat("MEDALS   %d / %d", medalCount(), (int)MD_COUNT), 108, 26, Color{ 255, 215, 60, 255 });
         for (int i = 0; i < MD_COUNT; ++i) { Vector2 c = medalCell(i);
-            if (!medal[i]) text("?", c.x - 5, c.y - 11, 21, Color{ 120, 122, 140, 255 });
             const char* nm = medalDefs()[i].name; float w = MeasureTextEx(font, nm, 11 * scale, 11 * scale * 0.04f).x / scale;
             text(nm, c.x - w / 2, c.y + 30, 11, medal[i] ? RAYWHITE : Color{ 110, 112, 130, 255 }); }
         const MedalDef& d = medalDefs()[medalSel];
-        drawCentered(TextFormat("%s  -  %s", d.name, d.desc), 676, 12, medal[medalSel] ? Color{ 255, 230, 160, 255 } : Color{ 170, 172, 190, 255 });
+        drawCentered(d.name, 649, 17, medal[medalSel] ? Color{ 255, 230, 160, 255 } : visual::ice);
+        drawCentered(d.desc, 676, 12, Color{ 170, 190, 207, 255 });
         drawCentered(padOn() ? "TAB / ESC / B  close" : hint("TAB / ESC  close", "TAP OUTSIDE / BACK  close"), 694, 10, Color{ 120, 122, 140, 255 });
     }
 }
 
 void Game::drawStartPrompt() {
-    if (!padOn()) { drawCentered(hint("PRESS SPACE TO START", "TAP TO START"), 584, 26, RAYWHITE); return; }
-    float fs = 26 * scale, sp = customFont ? fs * 0.04f : fs / 10;
+    if (!padOn()) { drawCentered(hint("PRESS SPACE TO START", "TAP TO START"), 590, 22, RAYWHITE); return; }
+    float fs = 22 * scale, sp = customFont ? fs * 0.04f : fs / 10;
     float w1 = MeasureTextEx(font, "PRESS SPACE OR ", fs, sp).x / scale, w2 = MeasureTextEx(font, " TO START", fs, sp).x / scale, bw = 30;
     float x0 = W / 2.0f - (w1 + bw + w2) / 2;
-    text("PRESS SPACE OR ", x0, 584, 26, RAYWHITE); text(" TO START", x0 + w1 + bw, 584, 26, RAYWHITE);
+    text("PRESS SPACE OR ", x0, 590, 22, RAYWHITE); text(" TO START", x0 + w1 + bw, 590, 22, RAYWHITE);
     BeginMode2D(Camera2D{ origin, { 0, 0 }, 0, scale });
-    DrawCircleV({ x0 + w1 + bw / 2, 597 }, 14, Color{ 60, 170, 80, 255 }); DrawCircleLinesV({ x0 + w1 + bw / 2, 597 }, 14, Color{ 160, 240, 170, 255 });
+    DrawCircleV({ x0 + w1 + bw / 2, 602 }, 12, Color{ 60, 170, 80, 255 }); DrawCircleLinesV({ x0 + w1 + bw / 2, 602 }, 12, Color{ 160, 240, 170, 255 });
     EndMode2D();
-    text("A", x0 + w1 + bw / 2 - 7, 586, 20, RAYWHITE);
+    text("A", x0 + w1 + bw / 2 - 6, 592, 18, RAYWHITE);
 }
 
 const Game::RosterEntry* Game::roster() {
@@ -303,14 +315,20 @@ void Game::drawHudShapes() {
         drawTitleParticles();
         (void)f;
         drawRosterShapes();
+        Rectangle start{ 50, 579, 500, 44 };
+        visual::panel(start);
+        float pulse = 0.5f + 0.5f * sinf(time * 2.6f);
+        DrawRectangleRoundedLinesEx(start, 0.08f, 8, 1, Color{ 116, 223, 244, (unsigned char)(115 + 85 * pulse) });
         drawMuteButtonShapes();
         drawMedalButton();
         return;
     }
     bandShapes(hudBotDy, [&] { drawStatusBarShapes(); });
     bandShapes(hudTopDy, [&] { drawTopHudShapes(); });
-    if (mode == GAMEOVER) DrawRectangle(0, H / 2 - 120, W, 240, Color{ 0, 0, 0, 170 });
-    if (mode == VICTORY)  DrawRectangle(0, H / 2 - 170, W, 330, Color{ 0, 0, 0, 150 });
+    if (mode == PLAYING && bannerTimer > 0)
+        visual::panel({ 50, H / 2.0f - 78, W - 100.0f, 154 }, boss.active ? Color{ 255, 108, 128, 255 } : visual::ice, 0.38f);
+    if (mode == GAMEOVER) visual::panel({ 60, H / 2.0f - 130, W - 120.0f, 260 }, Color{ 255, 108, 128, 255 });
+    if (mode == VICTORY)  visual::panel({ 40, H / 2.0f - 180, W - 80.0f, 350 }, Color{ 233, 194, 105, 255 });
 }
 
 void Game::drawStatusBarShapes() {
@@ -323,8 +341,7 @@ void Game::drawStatusBarShapes() {
     if (mode == PLAYING || mode == VICTORY || mode == GAMEOVER) drawCampaignBar();
     if (mode == PLAYING && playerAlive && !shield && shieldRegen > 0) {   // shield recharge bar under the label
         float f = 1 - shieldRegen / SHIELD_REGEN_TIME, bw = 76, x = SB_SHIELD_CX - bw / 2, y = H - 13.0f;
-        DrawRectangleRounded({ x, y, bw, 3.5f }, 1, 6, Color{ 40, 30, 36, 220 });
-        DrawRectangleRounded({ x, y, std::max(3.5f, bw * f), 3.5f }, 1, 6, Color{ (unsigned char)(140 - 30 * f), (unsigned char)(90 + 120 * f), (unsigned char)(90 + 165 * f), 255 });
+        visual::meter({ x, y - 1, bw, 5 }, f, Color{ (unsigned char)(140 - 30 * f), (unsigned char)(90 + 120 * f), (unsigned char)(90 + 165 * f), 255 }, 4);
     }
 }
 
@@ -334,17 +351,12 @@ void Game::drawTopHudShapes() {
     if (gameMuteVisible()) { drawGameMuteButton(); if (TOUCH_UI && !escMenu) drawGamePauseButton(); }
     if (boss.active && boss.state != B_ENTER) {
         float bw = 340, x = W / 2.0f - bw / 2, y = 76, f = std::max(0.0f, boss.hp / boss.maxHp);
-        DrawRectangleRounded({ x - 3, y - 3, bw + 6, 16 }, 0.5f, 6, Color{ 0, 0, 0, 170 });
-        DrawRectangleRounded({ x, y, bw, 10 }, 0.5f, 6, Color{ 60, 20, 40, 255 });
         Color c = boss.phase() == 0 ? Color{ 230, 60, 160, 255 } : (boss.phase() == 1 ? Color{ 255, 120, 40, 255 } : Color{ 255, 40, 40, 255 });
-        if (f > 0) DrawRectangleRounded({ x, y, bw * f, 10 }, 0.5f, 6, c);
-        DrawRectangle((int)x, (int)y + 1, (int)(bw * f), 3, Color{ 255, 255, 255, 60 });
+        visual::meter({ x, y, bw, 10 }, f, c, 4);
     }
     if (meteorField && mode == PLAYING) {
         float bw = 340, x = W / 2.0f - bw / 2, y = 76, f = std::clamp(fieldT / fieldDur, 0.0f, 1.0f);
-        DrawRectangleRounded({ x - 3, y - 3, bw + 6, 12 }, 0.5f, 6, Color{ 0, 0, 0, 170 });
-        DrawRectangleRounded({ x, y, bw, 6 }, 0.5f, 6, Color{ 50, 40, 30, 255 });
-        if (f > 0) DrawRectangleRounded({ x, y, bw * f, 6 }, 0.5f, 6, Color{ 220, 150, 70, 255 });
+        visual::meter({ x, y, bw, 7 }, f, Color{ 220, 150, 70, 255 }, 10);
     }
 }
 
@@ -394,10 +406,11 @@ void Game::drawHudText() {
     if (mode == TITLE) {
         drawTitleText();
         drawRosterText();
-        if (fmodf(time, 1.0f) < 0.6f) drawStartPrompt();
-        drawCentered(hint("ARROWS / WASD  move    SPACE  fire    P / ESC  pause", "DRAG to move - hold to fire"), 640, 16, GRAY);
-        drawCentered(hint("F11 / ALT+ENTER  fullscreen", "BACK or II  pause"), 664, 16, GRAY);
-        drawCentered(TextFormat("HIGH SCORE  %d", hiScore), 710, 22, GOLD);
+        drawStartPrompt();
+        drawCentered(hint("ARROWS / WASD  move    SPACE  fire", "DRAG to move - hold to fire"), 642, 14, Color{ 176, 198, 215, 255 });
+        drawCentered(hint("P / ESC  pause    F11 / ALT+ENTER  fullscreen", "BACK or II  pause"), 664, 12, visual::muted);
+        drawCentered("PERSONAL BEST", 706, 11, Color{ 224, 177, 100, 255 });
+        drawCentered(TextFormat("%d", hiScore), 724, 24, RAYWHITE);
         if (!TOUCH_UI) drawCentered("CTRL+L  debug stage select", 760, 12, Color{ 90, 90, 110, 255 });
         return;
     }
@@ -407,7 +420,7 @@ void Game::drawHudText() {
 
     if (mode == PLAYING && bannerTimer > 0) {
         if (boss.active && boss.state == B_ENTER) {
-            if (fmodf(time, 0.5f) < 0.33f) drawCentered("WARNING", H / 2 - 50, 52, Color{ 255, 50, 60, 255 });
+            drawCentered("CAPITAL SHIP INBOUND", H / 2 - 50, 30, Color{ 255, 108, 128, 255 });
             drawCentered(TextFormat("STAGE %d  -  BOSS %d OF %d", stage, boss.index + 1, BOSS_COUNT), H / 2 + 12, 20, Color{ 255, 150, 170, 255 });
             drawCentered(TextFormat("%s  -  %s", boss.D().name, boss.D().title), H / 2 + 40, 18, Color{ 255, 200, 210, 255 });
         } else if (meteorField) {
@@ -426,7 +439,7 @@ void Game::drawHudText() {
     }
     if (mode == PLAYING && !playerAlive && lives > 0 && respawnTimer < 1.5f)
         drawCentered("READY", H / 2 + 30, 32, RED);
-    if (paused) drawCentered("PAUSED", H / 2 - 20, 44, YELLOW);
+    if (paused) drawCentered("PAUSED", H / 2 - 20, 44, visual::ice);
     drawEndScreenText();
 }
 
@@ -457,26 +470,26 @@ void Game::drawStatusBarText() {
         if (spare > 4) text(TextFormat("x %d", spare), SB_LIVES_X + 32, H - 30, 15, RAYWHITE);
     }
     if (mode == PLAYING && playerAlive)
-        textCenteredAt(shield ? "SHIELD" : shieldRegen > 0 ? TextFormat("SHIELD  %d", (int)ceilf(shieldRegen)) : "SHIELD DOWN", SB_SHIELD_CX, H - 33, 15,
+        textCenteredAt(shield ? "SHIELD READY" : shieldRegen > 0 ? TextFormat("RECHARGE %ds", (int)ceilf(shieldRegen)) : "SHIELD DOWN", SB_SHIELD_CX, H - 33, 12,
              shield ? Color{ 110, 210, 255, 255 } : Color{ 140, 90, 90, 255 });
 }
 
 void Game::drawEndScreenText() {
     if (mode == VICTORY) {
         float bob = sinf(time * 2) * 5;
-        drawCentered("VICTORY!", H / 2 - 150 + bob, 64, GOLD);
+        drawCentered("VICTORY!", H / 2 - 150 + bob, 52, Color{ 233, 194, 105, 255 });
         drawCentered("all ten capital ships destroyed", H / 2 - 72, 20, Color{ 255, 230, 160, 255 });
         drawCentered("the galaxy is safe", H / 2 - 46, 18, Color{ 200, 220, 255, 255 });
         drawCentered(TextFormat("FINAL SCORE   %d", score), H / 2 - 6, 28, RAYWHITE);
         drawCentered(TextFormat("HIT RATIO   %.1f%%     LIVES LEFT   %d", shotsFired ? 100.0f * hits / shotsFired : 0.0f, lives), H / 2 + 34, 18, YELLOW);
         if (debugRun) drawCentered("(debug run - high score not recorded)", H / 2 + 62, 14, GRAY);
-        if (stageTimer > 3.0f && fmodf(time, 1.0f) < 0.6f) drawCentered(hint("PRESS SPACE", "TAP TO CONTINUE"), H / 2 + 110, 24, RAYWHITE);
+        if (stageTimer > 3.0f) drawCentered(hint("PRESS SPACE", "TAP TO CONTINUE"), H / 2 + 110, 24, RAYWHITE);
     }
     if (mode == GAMEOVER) {
-        drawCentered("GAME OVER", H / 2 - 100, 52, RED);
+        drawCentered("GAME OVER", H / 2 - 100, 42, Color{ 255, 108, 128, 255 });
         drawCentered(TextFormat("STAGE REACHED   %d", stage), H / 2 - 30, 22, RAYWHITE);
         drawCentered(TextFormat("SHOTS FIRED   %d", shotsFired), H / 2 + 0, 22, RAYWHITE);
         drawCentered(TextFormat("HIT RATIO   %.1f%%", shotsFired ? 100.0f * hits / shotsFired : 0.0f), H / 2 + 30, 22, YELLOW);
-        if (stageTimer > 2.0f && fmodf(time, 1.0f) < 0.6f) drawCentered(hint("PRESS SPACE", "TAP TO CONTINUE"), H / 2 + 75, 24, RAYWHITE);
+        if (stageTimer > 2.0f) drawCentered(hint("PRESS SPACE", "TAP TO CONTINUE"), H / 2 + 75, 24, RAYWHITE);
     }
 }

@@ -49,6 +49,8 @@ std::vector<Game::SwarmMon> Game::buildSwarm(std::vector<std::pair<const char*, 
 }
 
 void Game::buildTitleParticles() {
+    // Profiling can rebuild the swarm after loading; release its previous font.
+    if (swarmFontOwn) { UnloadFont(swarmFont); swarmFontOwn = false; }
     swarmTitles.clear();
     swarmFont = font;
     for (const char* f : { "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeuib.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",

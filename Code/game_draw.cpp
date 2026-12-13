@@ -1,6 +1,7 @@
 // Star Swarm: screen layout and the main draw pass.
 #include "game.h"
 #include "visual_fx.h"
+#include "weapon_fx.h"
 
 void Game::computeView() {
     float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
@@ -23,8 +24,7 @@ void Game::drawBandBackground(const Theme& th) {
     BeginMode2D(Camera2D{ origin, { 0, 0 }, 0, scale });
     DrawRectangleRec({ 0, y0, (float)W, -y0 }, th.top);
     DrawRectangleRec({ 0, (float)H, (float)W, y1 - H }, th.bottom);
-    float scroll = fmodf(time * 6.0f, (float)H), k = gfx.nebula.height / (float)H;
-    DrawTexturePro(gfx.nebula, { 0, (y0 - scroll) * k, (float)gfx.nebula.width, (y1 - y0) * k }, { 0, y0, (float)W, y1 - y0 }, { 0, 0 }, 0, th.neb);
+    visual::backgroundNebula(time, th, std::max(bandTop, bandBot));
     BeginBlendMode(BLEND_ADDITIVE);
     float starFade = 1 - hyperStreak();
     for (auto& s : stars)
@@ -54,6 +54,12 @@ void Game::draw() {
     Camera2D cam{}; cam.zoom = scale; cam.offset = origin;
     if (shake > 0) cam.offset = Vector2Add(origin, { frand(-6, 6) * shake * scale, frand(-6, 6) * shake * scale });
     viewCam = cam;
+    gfx.burstLights.clear();
+    if (mode != TITLE) for (const auto& particle : parts) if (flashParticle(particle.kind) && particle.maxLife > 0) {
+        float fade = spr::sat(particle.life / particle.maxLife);
+        gfx.burstLights.add(particle.pos, particle.size * 4, fade * fade * 0.9f, particle.col);
+    }
+    gfx.burstLights.prepare(cam);
     BeginMode2D(cam);
     DrawRectangleGradientV(0, 0, W, H, th.top, th.bottom);
     if (mode != TITLE) {   // distant body for this cycle, drifting very slowly
@@ -70,11 +76,7 @@ void Game::draw() {
         DrawTexturePro(pt, { 0, 0, (float)pt.width, (float)pt.height }, { pp.x, pp.y, th.size, th.size }, { th.size / 2, th.size / 2 }, 0,
                        Color{ 200, 200, 210, 165 });   // a little dimmer so enemies stand out against it
     }
-    {   // slowly scrolling nebula (tileable texture), tinted per cycle
-        float scroll = fmodf(time * 6.0f, (float)H);
-        Rectangle src{ 0, -scroll * gfx.nebula.height / (float)H, (float)gfx.nebula.width, (float)gfx.nebula.height };
-        DrawTexturePro(gfx.nebula, src, { 0, 0, (float)W, (float)H }, { 0, 0 }, 0, th.neb);
-    }
+    visual::backgroundNebula(time, th, std::max(bandTop, bandBot));
 
     visual::atmosphere(time, th, 1 - hyperStreak());
     BeginBlendMode(BLEND_ADDITIVE);
@@ -97,9 +99,16 @@ void Game::draw() {
     // smoke under ships
     for (auto& p : parts) if (p.kind == SMOKE) {
         float t = p.life / p.maxLife;
-        drawGlow(p.pos, p.size * (1.6f - 0.6f * t), Color{ p.col.r, p.col.g, p.col.b, (unsigned char)(110 * t) });
+        float size = p.size * (1.6f - 0.6f * t);
+        // Layered lobes keep explosion clouds soft without hiding incoming fire.
+        for (int k = 0; k < 3; ++k) {
+            float angle = k * 2.094f + p.maxLife * 9;
+            Vector2 at = Vector2Add(p.pos, { cosf(angle) * size * 0.28f, sinf(angle) * size * 0.22f });
+            drawGlow(at, size * 0.78f, Color{ p.col.r, p.col.g, p.col.b, (unsigned char)(58 * t * t) });
+        }
     }
 
+    gfx.burstLights.active = true;
     drawMeteors();
     drawBoss();
 
@@ -108,7 +117,16 @@ void Game::draw() {
         // each monster loops its own animation, offset per formation slot so a wave never moves in lockstep;
         // divers animate faster
         float off = spr::hash2(e.sx * 3.1f + 7, e.sy * 5.7f + 3);
-        auto ph = [&](float loopsPerSec) { return time * loopsPerSec * (e.state == DIVING ? 1.8f : 1.0f) + off; };
+        // Integrate animation speed instead of multiplying global time: entering a
+        // dive accelerates the wing/tentacle cycle without jumping to another pose.
+        auto ph = [&](float loopsPerSec) { return e.motionT * loopsPerSec + off; };
+        float breathe = sinf(ph(0.65f) * 2 * PI);
+        float angle = e.angle + e.bank * 5;
+        Vector2 pose{ 1 - 0.18f * fabsf(e.bank), 1 };
+        auto creature = [&](int kind, int count, float rate, float size, float flex) {
+            Vector2 shape{ pose.x * (1 - flex * 0.45f * breathe), 1 + flex * breathe };
+            drawMonster(gfx.mon[kind], count, ph(rate), e.pos, size, angle, WHITE, shape);
+        };
         const int MF = Gfx::MON_FRAMES;
         float g = 0.3f + 0.7f * e.grow;
         if (e.grow < 1) {                  // engine burst while emerging from the hatch
@@ -117,9 +135,9 @@ void Game::draw() {
             EndBlendMode();
         }
         switch (e.type) {
-            case BEE:       drawMonster(gfx.mon[Gfx::MON_URCHIN], MF, ph(0.55f), e.pos, 42 * g, e.angle); break;
-            case BUTTERFLY: drawMonster(gfx.mon[Gfx::MON_MANTA], Gfx::MANTA_FRAMES, ph(0.9f), e.pos, 46 * g, e.angle); break;
-            case BOSS:      drawMonster(gfx.mon[e.hp < 2 ? Gfx::MON_JELLY_HIT : Gfx::MON_JELLY], MF, ph(0.45f), e.pos, 56 * g, e.angle); break;
+            case BEE:       creature(Gfx::MON_URCHIN, MF, 0.55f, 42 * g, 0.012f); break;
+            case BUTTERFLY: creature(Gfx::MON_MANTA, Gfx::MANTA_FRAMES, 0.9f, 46 * g, 0.025f); break;
+            case BOSS:      creature(e.hp < 2 ? Gfx::MON_JELLY_HIT : Gfx::MON_JELLY, MF, 0.45f, 56 * g, 0.045f); break;
             case DART: {
                 if (e.state == DIVING) {        // comet trail while striking
                     BeginBlendMode(BLEND_ADDITIVE);
@@ -128,10 +146,10 @@ void Game::draw() {
                                                           k < 3 ? Color{ 255, 120, 200, (unsigned char)(190 - k * 30) } : Color{ 120, 150, 255, (unsigned char)(170 - k * 28) });
                     EndBlendMode();
                 }
-                drawMonster(gfx.mon[Gfx::MON_IMP], MF, ph(1.3f), e.pos, 40 * g, e.angle); break;
+                creature(Gfx::MON_IMP, MF, 1.3f, 40 * g, 0.025f); break;
             }
             case SHIELDED:
-                drawMonster(gfx.mon[Gfx::MON_BRUTE], MF, ph(0.35f), e.pos, 44 * g, e.angle);
+                creature(Gfx::MON_BRUTE, MF, 0.35f, 44 * g, 0.006f);
                 if (e.hp > 1) {                 // projected energy shield
                     float pl = 0.6f + 0.4f * sinf(time * 5 + e.sx);
                     BeginBlendMode(BLEND_ADDITIVE);
@@ -141,10 +159,10 @@ void Game::draw() {
                     EndBlendMode();
                 }
                 break;
-            case SPLITTER: drawMonster(gfx.mon[Gfx::MON_LEVIATHAN], MF, ph(0.5f), e.pos, 46 * g, e.angle); break;
+            case SPLITTER: creature(Gfx::MON_LEVIATHAN, MF, 0.5f, 46 * g, 0.035f); break;
             case COURIER: {
                 float S = 62 * g;
-                drawShip(gfx.courier[e.armourOff ? 1 : 0], e.pos, S, e.angle);
+                drawShip(gfx.courier[e.armourOff ? 1 : 0], e.pos, S, angle, true, WHITE, pose);
                 Color c = e.cargo >= 0 ? WCOL[e.cargo] : UPG_COL;          // cargo pod glows the colour of what it carries
                 Vector2 pc{ e.pos.x, e.pos.y - S * 0.01f };
                 float rr = S * 0.075f, pl = 0.75f + 0.25f * sinf(time * 5);
@@ -160,7 +178,7 @@ void Game::draw() {
                 }
                 break;
             }
-            case MINI:     drawMonster(gfx.mon[Gfx::MON_SPAWN], MF, ph(0.9f), e.pos, 26 * g, e.angle); break;
+            case MINI:     creature(Gfx::MON_SPAWN, MF, 0.9f, 26 * g, 0.04f); break;
         }
     }
 
@@ -170,66 +188,49 @@ void Game::draw() {
         drawDrone();
         if (shield) drawShield();
     }
+    gfx.burstLights.active = false; // HUD, particles, lasers and menu panels keep their own colors
 
     BeginBlendMode(BLEND_ADDITIVE);
-    for (auto& p : parts) if (p.kind == TRAIL) {
+    for (auto& p : parts) if (p.kind == TRAIL || p.kind == PLASMA_TRAIL) {
         float t = p.life / p.maxLife;
-        Color c = p.col; c.a = (unsigned char)(200 * t);
-        drawGlow(p.pos, p.size * (0.6f + 0.4f * t), c);
+        bool plasma = p.kind == PLASMA_TRAIL;
+        float fade = plasma ? t * t * t : t;
+        // Existing plasma particles leave faint embers; the separated streaks are
+        // drawn with each photon so gaps remain clear without extra emitters/RNG.
+        Color c = plasma ? ColorLerp(Color{ 255, 57, 24, 255 }, Color{ 255, 220, 64, 255 }, t) : p.col;
+        c.a = (unsigned char)((plasma ? 28 : 200) * fade);
+        drawGlow(p.pos, p.size * (plasma ? 0.35f : 1.0f) * (0.6f + 0.4f * t), c);
     }
     for (auto& b : pBullets) {
         Vector2 dv = Vector2Length(b.vel) > 1 ? Vector2Normalize(b.vel) : Vector2{ 0, -1 };
         if (b.kind == PB_PHOTON) {         // photon torpedo
-            float pulse = 1 + 0.18f * sinf(time * 38 + b.pos.x);
-            for (int k = 1; k <= 6; ++k)    // comet tail
-                drawGlow({ b.pos.x, b.pos.y + k * 6.0f }, 10 - k * 1.2f, Color{ 255, 100, 40, (unsigned char)(150 - k * 20) });
-            drawGlow(b.pos, 30 * pulse, Color{ 255, 60, 25, 130 });
-            drawGlow(b.pos, 17 * pulse, Color{ 255, 120, 50, 230 });
-            drawGlow(b.pos, 8, Color{ 255, 210, 150, 255 });
-            // Directional hot core, with a thin anamorphic glint rather than spinning stars.
-            DrawLineEx(Vector2Subtract(b.pos, Vector2Scale(dv, 11)),
-                       Vector2Add(b.pos, Vector2Scale(dv, 5)), 3.2f, Color{ 255, 230, 193, 245 });
-            DrawLineEx({ b.pos.x - 10 * pulse, b.pos.y }, { b.pos.x + 10 * pulse, b.pos.y },
-                       0.8f, Color{ 255, 171, 108, 120 });
-            DrawCircleV(b.pos, 3.2f, WHITE);
+            visual::photon(b.pos, dv, b.age, time, wlevel, Vector2Length(b.vel));
         } else if (b.kind == PB_SPREAD) {  // spread plasma bolt (shrinks and fades as it burns out)
             float k0 = Clamp((SPREAD_LIFE - b.age) / 0.15f, 0, 1), sc = 0.4f + 0.6f * k0;
             auto A = [&](int a) { return (unsigned char)(a * k0); };
             drawGlow(b.pos, 18 * sc, Color{ 255, 150, 40, A(210) });
+            visual::energyWake(b.pos, dv, 25 * sc, 3.5f * sc, Color{ 255, 125, 32, A(105) });
             for (int k = 1; k <= 3; ++k) drawGlow(Vector2Subtract(b.pos, Vector2Scale(dv, k * 7.0f * sc)), (9 - k * 2.0f) * sc, Color{ 255, 140, 40, A(170 - k * 40) });
             DrawLineEx(Vector2Subtract(b.pos, Vector2Scale(dv, 8 * sc)), Vector2Add(b.pos, Vector2Scale(dv, 6 * sc)), 5 * sc, Color{ 255, 220, 120, A(255) });
             DrawLineEx(Vector2Subtract(b.pos, Vector2Scale(dv, 5 * sc)), Vector2Add(b.pos, Vector2Scale(dv, 5 * sc)), 2.2f * sc, Color{ 255, 255, 255, A(255) });
-        } else if (b.kind == PB_HOMING || b.kind == PB_DRONE) {  // homing missile (body drawn here; trail from particles)
-            drawGlow(Vector2Subtract(b.pos, Vector2Scale(dv, 7)), 12, Color{ 160, 255, 140, 230 });
-            float ang = atan2f(dv.y, dv.x) * RAD2DEG;
-            DrawRectanglePro({ b.pos.x, b.pos.y, 15, 4.5f }, { 7.5f, 2.25f }, ang, Color{ 215, 245, 215, 255 });
-            DrawCircleV(Vector2Add(b.pos, Vector2Scale(dv, 7)), 2.4f, WCOL[W_HOMING]);
+        } else if (b.kind == PB_HOMING || b.kind == PB_DRONE) {  // opaque body is drawn after the light pass
+            Vector2 exhaust = Vector2Subtract(b.pos, Vector2Scale(dv, 7));
+            drawGlow(exhaust, 11, Color{ 110, 235, 155, 170 });
+            visual::energyWake(exhaust, dv, 17, 2.4f, Color{ 106, 245, 162, 185 });
+            visual::energyWake(exhaust, dv, 9, 1, Color{ 216, 255, 221, 235 });
         } else if (b.kind == PB_ION) {     // ion orb with crackle
-            drawGlow(b.pos, 32, Color{ 170, 90, 255, 180 });
-            drawGlow(b.pos, 16, Color{ 210, 150, 255, 255 });
-            DrawCircleV(b.pos, 5, WHITE);
+            visual::ionOrb(b.pos, b.age, time, wlevel);
         }
-    }
-    for (auto& b : pBullets) if (b.kind == PB_ION) {
-        unsigned sd = (unsigned)(b.pos.y * 13 + b.pos.x) + (unsigned)(time * 20);
-        for (int i = 0; i < 3; ++i) { float a = (sd % 628) / 100.0f + i * 2.1f;
-            drawZap(b.pos, { b.pos.x + cosf(a) * 16, b.pos.y + sinf(a) * 16 }, sd + i, WCOL[W_ION], 1, 220); }
     }
     if (laserOn && playerAlive) {           // pulse laser beam
         static const float wid[4] = { 4.5f, 6, 8, 11 };
         float w = wid[wlevel], x = player.x, y0 = player.y - 26, y1 = laserTop;
-        for (float y = y1; y < y0; y += 6) {
-            float ww = w * (1 + 0.12f * sinf(y * 0.09f + time * 30));
-            DrawRectangleV({ x - ww * 1.6f, y }, { ww * 3.2f, 6.5f }, Color{ 40, 180, 255, 45 });
-            DrawRectangleV({ x - ww / 2, y }, { ww, 6.5f }, Color{ 70, 220, 255, 200 });
-            DrawRectangleV({ x - ww * 0.18f, y }, { ww * 0.36f, 6.5f }, Color{ 230, 255, 255, 255 });
-        }
-        drawGlow({ x, y0 }, w * 2.4f, Color{ 70, 220, 255, 230 });
-        if (y1 > 0) drawGlow({ x, y1 }, w * 2.8f, Color{ 120, 240, 255, 230 });
+        visual::pulseBeam({ x, y0 }, y1, laserContact, w, heat, wlevel, time);
     }
     for (auto& z : zaps) {
         EndBlendMode();
-        drawZap(z.a, z.b, z.seed, WCOL[W_ION], 2.2f, (unsigned char)(255 * std::min(1.0f, z.life / 0.15f)));
+        drawZap(z.a, z.b, z.seed, WCOL[W_ION], 1.5f + wlevel * 0.2f,
+            (unsigned char)(235 * std::min(1.0f, z.life / 0.15f)), true);
         BeginBlendMode(BLEND_ADDITIVE);
     }
     for (auto& b : eBullets) {
@@ -308,19 +309,40 @@ void Game::draw() {
         float t = p.life / p.maxLife;
         if (p.kind == SPARK) {
             Color c = p.col; c.a = (unsigned char)(255 * t);
-            drawGlow(p.pos, p.size * 2.4f, c);
+            drawGlow(p.pos, p.size * (1.5f + t), Color{ c.r, c.g, c.b, (unsigned char)(170 * t * t) });
             Vector2 tail = Vector2Subtract(p.pos, Vector2Scale(p.vel, 0.025f * t));
             DrawLineEx(tail, p.pos, std::max(0.7f, p.size * 0.4f * t), c);
-            DrawCircleV(p.pos, p.size * 0.45f, Color{ 255, 255, 255, (unsigned char)(255 * t) });
-        } else if (p.kind == FLASH) {
-            Color c = p.col; c.a = (unsigned char)(255 * t);
+            if (t > 0.45f) DrawCircleV(p.pos, p.size * 0.30f, Color{ 255, 241, 218, (unsigned char)(220 * t * t) });
+        } else if (flashParticle(p.kind)) {
+            Color c = p.col; c.a = (unsigned char)(230 * t * t);
             drawGlow(p.pos, p.size * (1.3f - 0.5f * t), c);
+            drawGlow(p.pos, p.size * 0.32f * t, Color{ 255, 237, 218, (unsigned char)(190 * t * t * t) });
+            if (t > 0.72f) {
+                float flash = (t - 0.72f) / 0.28f;
+                DrawLineEx({ p.pos.x - p.size * 0.7f * flash, p.pos.y },
+                    { p.pos.x + p.size * 0.7f * flash, p.pos.y }, 0.9f,
+                    Color{ c.r, c.g, c.b, (unsigned char)(135 * flash * flash) });
+            }
+            if (p.kind == PHOTON_FLASH || p.kind == ION_FLASH) {
+                bool ion = p.kind == ION_FLASH;
+                visual::impactCorona(p.pos, 1 - t, p.size * (ion ? 0.45f : 0.7f), p.visualLevel,
+                    ion ? WCOL[W_ION] : Color{ 255, 197, 58, 255 }, ion);
+            }
         } else if (p.kind == EMBER) {
             Color c = p.col; c.a = (unsigned char)(200 * t);
             drawGlow(p.pos, p.size, c);
         }
     }
     EndBlendMode();
+    for (const auto& b : pBullets) if (b.kind == PB_HOMING || b.kind == PB_DRONE) {
+        Vector2 direction = Vector2Length(b.vel) > 1 ? Vector2Normalize(b.vel) : Vector2{ 0, -1 };
+        float angle = atan2f(direction.y, direction.x) * RAD2DEG;
+        // Graphite fins, pearl body and a green seeker remain visible inside the exhaust glow.
+        DrawRectanglePro({ b.pos.x, b.pos.y, 7, 9 }, { 5, 4.5f }, angle, Color{ 45, 75, 77, 255 });
+        DrawRectanglePro({ b.pos.x, b.pos.y, 15, 4.5f }, { 7.5f, 2.25f }, angle, Color{ 128, 162, 165, 255 });
+        DrawRectanglePro({ b.pos.x, b.pos.y, 11, 1.3f }, { 5.5f, 1.5f }, angle, Color{ 219, 237, 228, 255 });
+        DrawCircleV(Vector2Add(b.pos, Vector2Scale(direction, 6)), 2, Color{ 126, 251, 159, 255 });
+    }
     for (auto& b : eBullets) {
         if (b.kind == BK_MISSILE) {
             float ang = atan2f(b.vel.y, b.vel.x) * RAD2DEG;
@@ -361,7 +383,16 @@ void Game::draw() {
     for (auto& p : parts) if (p.kind == DEBRIS || p.kind == HULL) {
         float t = p.life / p.maxLife;
         Color c = p.col; c.a = (unsigned char)(255 * (p.kind == HULL ? std::min(1.0f, t * 3) : t));
-        DrawRectanglePro({ p.pos.x, p.pos.y, p.size * 1.8f, p.size * 0.8f }, { p.size * 0.9f, p.size * 0.4f }, p.rot, c);
+        bool glass = c.b > c.r && c.g > 150;
+        if (glass) {
+            DrawPoly(p.pos, 3, p.size * 1.15f, p.rot, Color{ c.r, c.g, c.b, (unsigned char)(c.a * 0.55f) });
+            DrawPolyLinesEx(p.pos, 3, p.size * 1.15f, p.rot, 0.65f, c);
+        } else {
+            DrawRectanglePro({ p.pos.x, p.pos.y, p.size * 1.8f, p.size * 0.8f }, { p.size * 0.9f, p.size * 0.4f }, p.rot, c);
+            DrawRectanglePro({ p.pos.x, p.pos.y, p.size * 1.35f, p.size * 0.15f }, { p.size * 0.65f, p.size * 0.28f }, p.rot,
+                Color{ (unsigned char)std::min(255, c.r + 50), (unsigned char)std::min(255, c.g + 50),
+                    (unsigned char)std::min(255, c.b + 50), (unsigned char)(c.a * 0.65f) });
+        }
     }
     for (auto& pk : packages) drawPackage(pk.content, pk.pos, 44, pk.t);
     drawHudShapes();
@@ -384,25 +415,17 @@ void Game::drawShield() {
     auto A = [&](float f) { return (unsigned char)(a * std::min(1.0f, f)); };
     BeginBlendMode(BLEND_ADDITIVE);
     drawGlow(player, r * 1.25f, Color{ 40, 140, 255, A(0.22f * pulse) });           // soft inner fill
-    DrawRing(player, r - 1.5f, r + 1.5f, 0, 360, 64, Color{ 90, 200, 255, A(0.85f * pulse) });  // rim
-    DrawRing(player, r - 5, r - 1.5f, 0, 360, 64, Color{ 60, 150, 255, A(0.25f) });
+    DrawRing(player, r - 0.8f, r + 0.8f, 0, 360, 64, Color{ 90, 200, 255, A(0.68f * pulse) });  // thin refractive rim
+    DrawRing(player, r - 4, r - 0.8f, 0, 360, 64, Color{ 60, 150, 255, A(0.18f) });
     // rotating energy arcs
     for (int k = 0; k < 3; ++k) {
-        float st = time * 120 + k * 120;
-        DrawRing(player, r + 0.5f, r + 3.0f, st, st + 50, 16, Color{ 200, 245, 255, A(0.7f) });
+        float st = time * 48 + k * 120;
+        DrawRing(player, r + 0.2f, r + 1.5f, st, st + 36, 16, Color{ 173, 234, 255, A(0.50f) });
     }
     // hex lattice clipped to the bubble
-    float hs = 9.0f, off = fmodf(time * 6, hs * 1.732f);
-    for (int row = -5; row <= 5; ++row)
-        for (int col = -5; col <= 5; ++col) {
-            Vector2 c{ player.x + col * hs * 1.5f, player.y + row * hs * 1.732f + (col & 1) * hs * 0.866f - off };
-            float d = Vector2Distance(c, player);
-            if (d > r - hs * 0.6f) continue;
-            float edge = d / r;   // lattice is brighter near the rim, like a curved surface
-            DrawPolyLinesEx(c, 6, hs * 0.95f, 0, 1.0f, Color{ 120, 210, 255, A(0.08f + 0.35f * edge * edge) });
-        }
+    visual::shieldMesh(player, r, time, a / 255.0f);
     // specular highlight
-    DrawRing(player, r - 6.5f, r - 3.5f, 200, 255, 24, Color{ 230, 250, 255, A(0.55f) });   // crescent glint
+    DrawRing(player, r - 5.0f, r - 3.8f, 205, 250, 24, Color{ 207, 241, 255, A(0.45f) });   // crescent glint
     if (g < 1) DrawRing(player, r, r + 10 * (1 - g), 0, 360, 64, Color{ 200, 245, 255, A(1 - g) });  // power-up flash
     EndBlendMode();
 }

@@ -34,7 +34,7 @@ if(NOT raylib_FOUND)
 endif()
 
 # main.cpp: platform glue, startup loader and main loop; game.h: struct Game; game_*.cpp: its code, by area
-set(GAME_SOURCES main.cpp
+set(GAME_SOURCES main.cpp selftest.cpp
   game_audio.cpp game_stage.cpp game_meteors.cpp game_boss.cpp game_ship.cpp game_enemies.cpp game_menus.cpp
   game_update.cpp game_weapons.cpp game_title.cpp game_draw.cpp game_hud.cpp game_save.cpp)
 

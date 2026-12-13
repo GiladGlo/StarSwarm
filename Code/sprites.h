@@ -131,11 +131,15 @@ inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0
                 float ang = g_roll * (1 + 0.6f * side * (g_roll > 0 ? 1 : -1));
                 float cr = cosf(ang), sr = sinf(ang); n = { n.x * cr + n.z * sr, n.y, -n.x * sr + n.z * cr }; }
             float diff = std::max(0.f, Vector3DotProduct(n, L));
-            float spec = powf(std::max(0.f, Vector3DotProduct(n, Hv)), 10 + s.gloss * 110) * (0.1f + s.gloss * 1.3f);
+            // Rough materials have a broad soft response; polished armor has a
+            // tighter, colored reflection instead of the same white gloss everywhere.
+            float roughness = 0.18f + (1 - sat(s.gloss)) * 0.62f;
+            float exponent = std::max(2.0f, 2 / (roughness * roughness) - 2);
+            float spec = powf(std::max(0.f, Vector3DotProduct(n, Hv)), exponent) * (0.12f + s.gloss * 0.85f);
             float fres = powf(1 - n.z, 2.2f);
             // cavity / ambient occlusion from local height
             float avg = (H(x - 3, y) + H(x + 3, y) + H(x, y - 3) + H(x, y + 3)) * 0.25f;
-            float ao = sat(1 - std::max(0.f, avg - s.h) * 6);
+            float ao = std::clamp(1 - std::max(0.f, avg - s.h) * 7, 0.35f, 1.0f);
             float shadow = 0;
             if (hd) {
                 // wider ambient occlusion (two more radii, 8 directions)
@@ -146,20 +150,22 @@ inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0
                     ao *= sat(1 - occ / 8 * 3.0f);
                 }
                 // self-shadowing: march towards the light over the height field
-                const float lx = -0.569f, ly = -0.822f, rise = 2.2f;   // light direction (xy) and how fast the ray climbs
+                const float lx = -0.569f, ly = -0.822f, rise = 0.95f; // match the key light's elevation
                 for (int k = 1; k <= N / 14; ++k) {
                     float dist = k * 1.5f * px;
                     float hs = H(x + (int)lroundf(lx * k * 1.5f), y + (int)lroundf(ly * k * 1.5f));
                     float occl = hs - (s.h + dist * rise);
-                    if (occl > 0) shadow = std::max(shadow, sat(occl / 0.02f) * (1 - (float)k / (N / 14 + 1) * 0.5f));
+                    float softness = 0.012f + dist * 0.22f;
+                    if (occl > 0) shadow = std::max(shadow, sat(occl / softness) * (1 - (float)k / (N / 14 + 1) * 0.5f));
                 }
             }
             Vector3 env = mix(rgb(10, 12, 30), rgb(150, 175, 230), sat(0.5f - 0.6f * n.y));
             Vector3 c = s.col;
             diff *= 1 - 0.75f * shadow; spec *= 1 - shadow;
             Vector3 out = Vector3Scale(c, (0.22f + 0.9f * diff) * (1 - s.metal * 0.45f) * ao);
-            out = Vector3Add(out, Vector3Multiply(Vector3Scale(env, 0.55f * s.metal), c));
-            out = Vector3Add(out, Vector3Scale(mix({ 1, 1, 1 }, c, s.metal * 0.5f), spec));
+            out = Vector3Add(out, Vector3Multiply(Vector3Scale(env, 0.55f * s.metal * sqrtf(ao)), c));
+            Vector3 specColor = mix(rgb(210, 228, 244), c, s.metal * 0.85f);
+            out = Vector3Add(out, Vector3Scale(specColor, spec * sqrtf(ao)));
             // Cool fill opposite the key light gives dark materials readable volume.
             float fill = std::max(0.f, Vector3DotProduct(n, Vector3{ 0.7f, 0.2f, 0.68f }));
             out = Vector3Add(out, Vector3Multiply(c, Vector3Scale(rgb(70, 145, 195), fill * 0.19f * ao)));
@@ -214,7 +220,8 @@ inline Texture2D render(int N, const std::vector<Part>& parts, Vector3 rim = { 0
             if (n) c = { (unsigned char)(r / n), (unsigned char)(g / n), (unsigned char)(b / n), 0 };
         }
 
-    if (maskOut) { maskOut->resize(N * N); for (int i = 0; i < N * N; ++i) (*maskOut)[i] = pix[i].a; }
+    // Collision follows solid geometry; bloom is a visual halo, not armor.
+    if (maskOut) { maskOut->resize(N * N); for (int i = 0; i < N * N; ++i) (*maskOut)[i] = (unsigned char)(sat(alpha[i]) * 255); }
     if (g_imgOut) { *g_imgOut = img; return Texture2D{}; }
     Texture2D tex = LoadTextureFromImage(img);
     UnloadImage(img);
@@ -670,7 +677,7 @@ inline Texture2D bossShip(int idx, int N, std::vector<unsigned char>* mask) {
     }
     // main hull
     P.push_back({ [=](Vector2 p) { return bossHullSdf(B.hull, p); },
-                  B.hullCol, 0.22f, 0.32f, 0.2f, org ? 0.15f : 0.8f, org ? 0.85f : 0.65f, 0, 1,
+                  B.hullCol, 0.22f, 0.32f, 0.2f, org ? 0.15f : 0.72f, org ? 0.85f : 0.55f, 0, 1,
                   [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
                       if (org) { chitinDetail(p, d, c, h, e, B, 1.0f); if (d > -0.03f) c = Vector3Scale(c, 0.6f); return; }
                       hullDetail(p, d, c, h, e, B, 1.0f, seed, false);
@@ -682,6 +689,33 @@ inline Texture2D bossShip(int idx, int N, std::vector<unsigned char>* mask) {
                       if (d > -0.025f) { c = Vector3Scale(B.trim, 0.92f + 0.12f * fbm({ p.x * 40, p.y * 40 }, 2));
                                          if (d < -0.019f) { c = Vector3Scale(c, 0.55f); h -= 0.006f; } }
                   } });
+    // Broad stepped armor over the primary hull. Clip every plate well inside
+    // the existing outline so decorative geometry cannot change collision masks.
+    if (!org) for (int k = 0; k < 2; ++k) {
+        float y = -0.32f + k * 0.32f;
+        float x = B.hull == 2 || B.hull == 7 ? 0.30f : 0.18f;
+        float width = B.hull == 5 || B.hull == 6 ? 0.085f : 0.15f;
+        P.push_back({ [=](Vector2 p) {
+            Vector2 q = M(p);
+            float plate = sdPoly(q, { { x - width, y - 0.12f }, { x + width * 0.75f, y - 0.16f },
+                { x + width, y + 0.08f }, { x, y + 0.16f }, { x - width, y + 0.10f } });
+            return std::max(plate, bossHullSdf(B.hull, p) + 0.045f);
+        }, B.hullCol, 0.49f + k * 0.015f, 0.075f, 0.035f, 0.65f, 0.65f, 0, 1,
+        [=](Vector2 p, float d, Vector3& c, float& h, float& em) {
+            Vector2 q = M(p);
+            float ridge = sat(1 - fabsf(q.x - x) / width);
+            c = mix(B.hull2Col, B.hullCol, 0.40f + 0.60f * ridge);
+            h += 0.035f * ridge;
+            if (d > -0.012f) { c = mix(B.hullCol, B.trim, 0.28f); h -= 0.006f; }
+            // Short recessed cooling slots, with a restrained light at their root.
+            float ventY = p.y - y;
+            if (fabsf(q.x - x) < width * 0.45f && ventY > -0.06f && ventY < 0.025f) {
+                float slot = (ventY + 0.06f) * 55;
+                if (slot - floorf(slot) < 0.38f) { c = Vector3Scale(B.hull2Col, 0.32f); h -= 0.018f; }
+            }
+            if (fabsf(q.x - x) < 0.022f && fabsf(ventY - 0.065f) < 0.006f) { c = B.core; em = 0.40f; }
+        } });
+    }
     // armoured ring + reactor core
     P.push_back({ [=](Vector2 p) { return sdCircle(p, B.coreP, B.coreR + 0.055f); },
                   B.hull2Col, 0.5f, 0.12f, 0.06f, org ? 0.2f : 0.9f, 0.85f, 0, 1,
@@ -697,8 +731,9 @@ inline Texture2D bossShip(int idx, int N, std::vector<unsigned char>* mask) {
     P.push_back({ [=](Vector2 p) { return sdCircle(p, B.coreP, B.coreR); }, B.core, 0.62f, 0.12f, 0.08f, 0.1f, 1.0f, 1.6f, 1,
                   [=](Vector2 p, float d, Vector3& c, float&, float& em) {
                       float r = sat(-d / B.coreR); float a = atan2f(p.y - B.coreP.y, p.x - B.coreP.x);
-                      c = mix(B.core, { 1, 1, 1 }, r * r * 0.8f);
-                      em = 1.2f + 1.0f * r + 0.25f * sinf(a * 6 + r * 9);                         // swirling plasma
+                      float plasma = 0.5f + 0.5f * sinf(a * 6 + r * 9);
+                      c = mix(Vector3Scale(B.core, 0.65f), mix(B.core, { 1, 1, 1 }, 0.45f), r * r);
+                      em = 0.65f + 0.65f * r + 0.25f * plasma; // preserve the reactor's color and internal structure
                   } });
     // bridge: glass canopy with lit window rows / organic eyes
     Vector2 br{ B.coreP.x, B.coreP.y - B.coreR - 0.12f };
@@ -718,7 +753,7 @@ inline Texture2D bossShip(int idx, int N, std::vector<unsigned char>* mask) {
                           bool frame = fabsf(sinf(wx)) < 0.25f || fabsf(sinf(wy * 1.3f)) < 0.2f;
                           if (frame) { c = Vector3Scale(B.trim, 0.5f); em = 0; }
                           else { bool lit = hash2(floorf(wx / PI), floorf(wy * 1.3f / PI)) > 0.15f;
-                                 c = lit ? mix(rgb(255, 220, 160), B.glass, 0.35f) : Vector3Scale(B.glass, 0.5f); em = lit ? 0.9f : 0.15f; }
+                                 c = lit ? mix(B.glass, rgb(180, 219, 235), 0.4f) : Vector3Scale(B.glass, 0.35f); em = lit ? 0.45f : 0.08f; }
                       } });
     }
     // navigation lights at the outermost points of the silhouette (red port, green starboard)
@@ -745,13 +780,13 @@ inline Texture2D bossShip(int idx, int N, std::vector<unsigned char>* mask) {
 inline void hullDetail(Vector2 p, float d, Vector3& c, float& h, float& e, const BossDesign& B, float sc, float seed, bool wing) {
     Vector2 q = M(p);
     // --- plating: staggered rows of plates, some split in two; raised/recessed with bevelled seams
-    float rowH = 0.12f * sc, ry = (p.y + 1.3f) / rowH, row = floorf(ry);
-    float colW = (0.14f + 0.12f * hash2(row, seed)) * sc, off = hash2(seed, row) * colW;
+    float rowH = 0.18f * sc, ry = (p.y + 1.3f) / rowH, row = floorf(ry);
+    float colW = (0.22f + 0.14f * hash2(row, seed)) * sc, off = hash2(seed, row) * colW;
     float rx = (q.x + off) / colW, col = floorf(rx);
     float lx = rx - col, ly = ry - row, pw = colW, ph = rowH, sub = 0;
     float r = hash2(row * 1.3f + seed, col * 2.1f);
-    if (r < 0.35f)      { if (ly < 0.5f) ly *= 2; else { ly = ly * 2 - 1; sub = 1; } ph *= 0.5f; }
-    else if (r > 0.72f) { if (lx < 0.5f) lx *= 2; else { lx = lx * 2 - 1; sub = 2; } pw *= 0.5f; }
+    if (r < 0.18f)      { if (ly < 0.5f) ly *= 2; else { ly = ly * 2 - 1; sub = 1; } ph *= 0.5f; }
+    else if (r > 0.88f) { if (lx < 0.5f) lx *= 2; else { lx = lx * 2 - 1; sub = 2; } pw *= 0.5f; }
     float sdx = std::min(lx, 1 - lx) * pw, sdy = std::min(ly, 1 - ly) * ph, sd = std::min(sdx, sdy);
     float pid = hash2(row + sub * 7.1f, col + seed);
     float bev = sstep(0.0f, 0.011f, sd);
@@ -777,7 +812,7 @@ inline void hullDetail(Vector2 p, float d, Vector3& c, float& h, float& e, const
         float gxf = q.x / gs, gyf = (p.y + 1.3f) / gs, gx = floorf(gxf), gy = floorf(gyf);
         float u = gxf - gx - 0.5f, v = gyf - gy - 0.5f;
         float gr = hash2(gx * 3.7f + seed, gy * 1.9f + seed * 0.3f);
-        float dens = wing ? 0.45f : 0.7f;
+        float dens = wing ? 0.30f : 0.48f;
         if (gr < 0.10f * dens) {                                                        // raised equipment box
             float bw = 0.26f + 0.16f * hash2(gx, gy + 3), bh = 0.2f + 0.2f * hash2(gx + 5, gy);
             float bd = std::max(fabsf(u) - bw, fabsf(v) - bh);
@@ -814,7 +849,7 @@ inline void hullDetail(Vector2 p, float d, Vector3& c, float& h, float& e, const
 
 inline void chitinDetail(Vector2 p, float d, Vector3& c, float& h, float& e, const BossDesign& B, float sc) {
     Vector2 q = M(p);
-    float s = 0.07f * sc, gxf = q.x / s, gyf = (p.y + 1.3f) / s, gx = floorf(gxf), gy = floorf(gyf);
+    float s = 0.11f * sc, gxf = q.x / s, gyf = (p.y + 1.3f) / s, gx = floorf(gxf), gy = floorf(gyf);
     float f1 = 9, f2 = 9, id = 0;
     for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) {
         float cx = gx + ox, cy = gy + oy;
@@ -823,8 +858,10 @@ inline void chitinDetail(Vector2 p, float d, Vector3& c, float& h, float& e, con
         if (dd < f1) { f2 = f1; f1 = dd; id = hash2(cx + 3, cy); } else if (dd < f2) f2 = dd;
     }
     float border = f2 - f1;
-    h += 0.028f * (1 - std::min(1.f, f1 * 1.15f));                                   // domed scales
-    c = Vector3Scale(c, 0.7f + 0.45f * id);
+    h += 0.045f * (1 - std::min(1.f, f1 * 1.15f));                                   // broad domed scales
+    c = mix(Vector3Scale(c, 0.62f + 0.40f * id), B.hull2Col, 0.18f);
+    float rib = 0.5f + 0.5f * cosf(q.x * 18 + p.y * 11);
+    h += 0.02f * rib;
     if (border < 0.09f) { h -= 0.018f; c = Vector3Scale(c, 0.3f); }
     else if (border < 0.16f) c = Vector3Scale(c, 0.7f);
     if (id > 0.92f && f1 < 0.28f && d < -0.03f) { float g = 1 - f1 / 0.28f; c = mix(c, B.core, g); e = 1.3f * g; h += 0.01f * g; }   // glowing pustules
@@ -856,6 +893,8 @@ inline Texture2D meteor(int N, int variant) {
                       for (int o = 0; o < 4; ++o, amp *= 0.5f, f *= 2.1f) n += amp * sinf(p.x * f + seed + sinf(p.y * f * 0.8f + o));
                       h += 0.04f * n;
                       c = Vector3Scale(c, 0.8f + 0.25f * (0.5f + 0.5f * n) + 0.08f * (hash2(p.x * 90, p.y * 90) - 0.5f));
+                      float strata = 0.5f + 0.5f * sinf(p.x * 5 + p.y * 11 + n * 3);
+                      c = mix(c, Vector3Multiply(rock, rgb(179, 219, 255)), strata * 0.22f);
                       // craters
                       for (int k = 0; k < 7; ++k) {
                           Vector2 cc{ (hash2(seed, k * 3.1f) - 0.5f) * 1.1f, (hash2(k * 1.7f, seed) - 0.5f) * 1.1f };
@@ -1127,7 +1166,7 @@ inline Texture2D wingDrone(int N) {
 // Mining outpost bolted onto a large asteroid (transparent overlay drawn over a non-tumbling rock;
 // the radar dish and beacons are animated at runtime).
 inline Texture2D miningOutpost(int N) {
-    Vector3 white = rgb(210, 214, 222), grey = rgb(120, 126, 140), dark = rgb(48, 52, 62), orange = rgb(240, 140, 40), solar = rgb(40, 70, 150);
+    Vector3 white = rgb(185, 202, 212), grey = rgb(88, 106, 122), dark = rgb(29, 39, 52), orange = rgb(228, 137, 53), solar = rgb(23, 51, 104);
     std::vector<Part> P;
     // solar boom + arrays (upper right)
     P.push_back({ [](Vector2 p) { return sdCapsule(p, { 0.12f, -0.22f }, { 0.62f, -0.5f }, 0.018f, 0.018f); }, grey, 0.32f, 0.03f, 0.02f, 0.9f, 0.7f });
@@ -1139,6 +1178,10 @@ inline Texture2D miningOutpost(int N) {
                           Vector2 cc = Vector2Lerp({ 0.12f, -0.22f }, { 0.62f, -0.5f }, t); Vector2 q = rot(Vector2Subtract(p, cc), -29);
                           float gx = q.x * 40 - floorf(q.x * 40), gy = q.y * 30 - floorf(q.y * 30);
                           if (gx < 0.12f || gy < 0.12f) c = grey; else c = mix(solar, rgb(90, 140, 230), 0.3f * (q.y + 0.15f) / 0.3f);
+                          // Fine bus bars and a broad reflected band give the cells a glass surface.
+                          float reflection = expf(-powf((q.y + q.x * 0.6f + 0.025f) / 0.035f, 2));
+                          c = mix(c, rgb(115, 174, 213), reflection * 0.40f);
+                          if (fabsf(q.x) < 0.003f) { c = grey; h += 0.003f; }
                           if (d > -0.008f) { c = white; }
                           (void)h; (void)e; } });
     // pipes
@@ -1152,6 +1195,9 @@ inline Texture2D miningOutpost(int N) {
                       if (s < 0.08f) { c = grey; h -= 0.01f; }
                       if (fabsf(p.y + 0.1f) < 0.022f && s > 0.3f && s < 0.7f) { bool lit = hash2(floorf(p.x * 14), 3) > 0.25f; c = lit ? rgb(255, 215, 140) : dark; e = lit ? 0.9f : 0; }
                       if (fabsf(p.y + 0.16f) < 0.012f) c = orange;               // hazard stripe
+                      float grime = fbm({ p.x * 22 + 4, p.y * 9 }, 2);
+                      c = Vector3Scale(c, 0.85f + grime * 0.22f);
+                      if (p.y > -0.06f && s < 0.18f) { c = dark; h -= 0.008f; } // recessed service panels
                       if (d > -0.015f) c = Vector3Scale(c, 0.8f);
                   } });
     // command dome
@@ -1159,7 +1205,9 @@ inline Texture2D miningOutpost(int N) {
                   [=](Vector2 p, float d, Vector3& c, float& h, float& e) {
                       if (d > -0.025f) { c = white; e = 0; return; }
                       float r = Vector2Distance(p, { 0.3f, 0.16f }) / 0.15f;
-                      c = mix(rgb(160, 220, 255), rgb(40, 90, 170), r);
+                      c = mix(rgb(106, 183, 210), rgb(22, 52, 91), r);
+                      float reflection = expf(-powf((p.y - 0.11f + (p.x - 0.3f) * 0.55f) / 0.025f, 2));
+                      c = mix(c, rgb(184, 225, 237), reflection * 0.55f);
                       if (fabsf(sinf(atan2f(p.y - 0.16f, p.x - 0.3f) * 3)) < 0.08f) c = Vector3Scale(white, 0.8f);   // dome ribs
                       if (r < 0.35f) { c = mix(c, rgb(255, 230, 160), 0.6f); e = 0.6f; }   // lit interior
                       (void)h;

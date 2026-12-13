@@ -29,15 +29,16 @@ void Game::updateStageDialog() {
 }
 
 void Game::drawButton(Rectangle r, bool hot, Color base) {
-    DrawRectangleRounded(r, 0.3f, 8, hot ? Color{ (unsigned char)std::min(255, base.r + 40), (unsigned char)std::min(255, base.g + 40), (unsigned char)std::min(255, base.b + 40), 255 } : base);
-    DrawRectangleRoundedLinesEx(r, 0.3f, 8, 1.5f, Color{ 255, 255, 255, 90 });
+    Color fill = ColorLerp(Color{ 12, 24, 38, 255 }, base, hot ? 0.65f : 0.28f);
+    DrawRectangleRounded(r, 0.12f, 8, fill);
+    DrawRectangleRoundedLinesEx(r, 0.12f, 8, 1, hot ? visual::ice : Color{ 65, 101, 126, 150 });
+    if (hot) DrawRectangleV({ r.x + 1, r.y + 10 }, { 3, r.height - 20 }, visual::ice);
 }
 
 void Game::drawStageDialogShapes() {
     DrawRectangle(0, 0, W, H, Color{ 0, 0, 0, 160 });
     Rectangle box = dlgBox();
-    DrawRectangleRounded(box, 0.06f, 10, Color{ 18, 20, 44, 245 });
-    DrawRectangleRoundedLinesEx(box, 0.06f, 10, 2, Color{ 90, 180, 255, 200 });
+    visual::panel(box);
     Vector2 m = mouseLogical();
     Color btn{ 40, 60, 110, 255 };
     for (Rectangle r : { dlgMinus5(), dlgMinus(), dlgPlus(), dlgPlus5() }) drawButton(r, CheckCollisionPointRec(m, r), btn);
@@ -49,8 +50,9 @@ void Game::drawStageDialogShapes() {
 
 void Game::drawStageDialogText() {
     Rectangle box = dlgBox();
-    drawCentered("DEBUG  -  START AT STAGE", box.y + 22, 24, Color{ 110, 210, 255, 255 });
-    drawCentered(TextFormat("type 1-%d, up/down +-1, left/right or << >> jump to boss stages", FINAL_STAGE), box.y + 58, 13, GRAY);
+    drawCentered("START AT STAGE", box.y + 22, 24, visual::ice);
+    drawCentered(TextFormat("DEBUG FLIGHT  /  TYPE 1-%d  /  UP-DOWN ADJUST", FINAL_STAGE), box.y + 57, 12, visual::muted);
+    drawCentered("LEFT-RIGHT OR << >> JUMP TO BOSS STAGES", box.y + 75, 11, visual::muted);
     auto label = [&](Rectangle r, const char* t, float sz, Color c) {
         float fs = sz * scale, sp = customFont ? fs * 0.04f : fs / 10;
         Vector2 d = MeasureTextEx(font, t, fs, sp);
@@ -130,13 +132,13 @@ void Game::drawEscMenuShapes() {
     Color base[ESC_N] = { { 23, 86, 94, 255 }, { 29, 45, 65, 255 }, { 77, 34, 48, 255 } };
     for (int i = 0; i < ESC_N; ++i) {
         drawButton(escBtn(i), i == escSel, base[i]);
-        if (i == escSel) DrawRectangleRoundedLinesEx(escBtn(i), 0.3f, 8, 1.5f, visual::ice);
     }
 }
 
 void Game::drawEscMenuText() {
     Rectangle box = escBox();
     drawCentered("PAUSED", box.y + 22, 30, visual::ice);
+    drawCentered(TextFormat("STAGE %d  /  %s", stage, WNAME[weapon]), box.y + 56, 11, visual::muted);
     const char* lbl[ESC_N] = { "RESUME GAME", "END CURRENT GAME", hint("EXIT TO DESKTOP", "EXIT GAME") };
     float fs = 20 * scale, sp = customFont ? fs * 0.04f : fs / 10;
     for (int i = 0; i < ESC_N; ++i) {   // number and label in fixed left-aligned columns

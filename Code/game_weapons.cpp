@@ -248,7 +248,7 @@ void Game::ionBlast(Vector2 at, bool bossDirect) {
     static const float R[4] = { 70, 80, 80, 85 };
     float r = R[wlevel];
     Color c = WCOL[W_ION];
-    parts.push_back({ at, { 0, 0 }, 0.25f, 0.25f, r * 1.1f, Color{ 230, 200, 255, 255 }, FLASH });
+    parts.push_back({ at, { 0, 0 }, 0.25f, 0.25f, r * 1.1f, Color{ 230, 200, 255, 255 }, ION_FLASH, 0, 0, wlevel });
     rings.push_back({ at, 0.3f, 0.3f, r, c });
     explode(at, c, WHITE, 16, 200);
     playSfx(SFX_ION_BLAST);
@@ -294,6 +294,7 @@ void Game::updateLaser(float dt) {
         for (float y = y0; y > 0; y -= 6) if (boss.hitTest({ x, y })) { bossY = y; break; }
     if (bossY > stop) { stop = bossY; firstBoss = true; firstE = nullptr; firstM = -1; }
     laserTop = pierce ? 0 : stop;
+    laserContact = stop;
     for (size_t j = 0; j < eBullets.size();) {            // the beam burns through missiles and rocks in its path
         const Bullet& b = eBullets[j];
         if (shootable(b.kind) && b.pos.y < y0 && b.pos.y > laserTop - shootableR(b.kind) && fabsf(b.pos.x - x) < w / 2 + shootableR(b.kind))
@@ -382,17 +383,36 @@ void Game::drawWeaponIndicator() {
     }
 }
 
-void Game::drawZap(Vector2 a, Vector2 b, unsigned seed, Color c, float w, unsigned char alpha) {
+void Game::drawZap(Vector2 a, Vector2 b, unsigned seed, Color c, float w, unsigned char alpha, bool branches) {
     Vector2 prev = a; unsigned s = seed;
     auto rnd = [&]() { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; };
     Vector2 n = Vector2Normalize({ -(b.y - a.y), b.x - a.x });
+    if (branches) BeginBlendMode(BLEND_ADDITIVE);
+    float distance = Vector2Distance(a, b);
     for (int i = 1; i <= 8; ++i) {
         Vector2 q = Vector2Lerp(a, b, i / 8.0f);
         if (i < 8) q = Vector2Add(q, Vector2Scale(n, (rnd() - 0.5f) * 18));
-        BeginBlendMode(BLEND_ADDITIVE); DrawLineEx(prev, q, w * 3, Color{ c.r, c.g, c.b, (unsigned char)(alpha * 0.35f) }); EndBlendMode();
-        DrawLineEx(prev, q, w, Color{ 240, 220, 255, alpha });
+        if (branches) {
+            DrawLineEx(prev, q, w * 2.6f, Color{ c.r, c.g, c.b, (unsigned char)(alpha * 0.28f) });
+            DrawLineEx(prev, q, w, Color{ 214, 177, 252, alpha });
+            DrawLineEx(prev, q, std::max(0.55f, w * 0.35f), Color{ 245, 229, 255, alpha });
+        } else {
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawLineEx(prev, q, w * 3, Color{ c.r, c.g, c.b, (unsigned char)(alpha * 0.35f) });
+            EndBlendMode();
+            DrawLineEx(prev, q, w, Color{ 240, 220, 255, alpha });
+        }
+        if (branches && (i == 3 || i == 6) && distance > 12) {
+            float side = i == 3 ? -1.0f : 1.0f;
+            Vector2 tip = Vector2Add(q, Vector2Scale(n, side * std::min(18.0f, distance * 0.18f)));
+            Vector2 elbow = Vector2Lerp(q, tip, 0.5f);
+            elbow = Vector2Add(elbow, Vector2Scale(Vector2Normalize(Vector2Subtract(b, a)), 5));
+            Color fork{ c.r, c.g, c.b, (unsigned char)(alpha * 0.55f) };
+            DrawLineEx(q, elbow, w * 0.5f, fork); DrawLineEx(elbow, tip, w * 0.35f, fork);
+        }
         prev = q;
     }
+    if (branches) EndBlendMode();
 }
 
 int Game::enemyPoints(EType t, bool diving) const {

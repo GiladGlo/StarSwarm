@@ -349,15 +349,33 @@ void Game::drawBoss() {
     if (b.state == B_DYING) p = Vector2Add(p, { frand(-4, 4), frand(-3, 3) });
     float S = b.size();
     Color eng = bossColor(D.engine);
+    float arrival = b.state == B_ENTER ? 1 - spr::sstep(0.65f, 2.8f, b.t) : 0;
+    if (arrival > 0) {
+        // A restrained induction wake gives the incoming hull mass without moving
+        // it away from its collision geometry or adding particles to game state.
+        Color core = bossColor(D.core);
+        BeginBlendMode(BLEND_ADDITIVE);
+        drawGlow(p, S * 0.62f, Color{ eng.r, eng.g, eng.b, (unsigned char)(34 * arrival) });
+        for (int k = 0; k < 2; ++k) {
+            float u = fmodf(b.t * 0.65f + k * 0.5f, 1.0f);
+            float radius = S * (0.38f + 0.32f * u);
+            DrawEllipseLines((int)p.x, (int)(p.y + S * (0.18f + u * 0.15f)), radius, radius * 0.20f,
+                Color{ core.r, core.g, core.b, (unsigned char)(85 * arrival * (1 - u)) });
+        }
+        EndBlendMode();
+    }
     // engine plumes (exhaust points up, away from the player)
     BeginBlendMode(BLEND_ADDITIVE);
     for (Vector2 e : D.engines) {
         Vector2 n{ p.x + e.x * S / 2, p.y + (e.y - 0.03f) * S / 2 };
-        float fl = 0.8f + 0.12f * sinf(time * 45 + e.x * 10) + 0.08f * sinf(time * 71 + e.x * 23);
+        float fl = (0.8f + 0.12f * sinf(time * 45 + e.x * 10) + 0.08f * sinf(time * 71 + e.x * 23)) * (1 + arrival * 0.8f);
         drawGlow(n, 22 * fl, Color{ eng.r, eng.g, eng.b, 160 });
         DrawTriangle({ n.x + 9, n.y }, { n.x, n.y - 36 * fl }, { n.x - 9, n.y }, Color{ eng.r, eng.g, eng.b, 110 });
         DrawTriangle({ n.x + 4.5f, n.y }, { n.x, n.y - 22 * fl }, { n.x - 4.5f, n.y }, Color{ 255, 255, 255, 150 });   // hot inner core
         drawGlow({ n.x, n.y - 30 * fl }, 10, Color{ eng.r, eng.g, eng.b, 60 });
+        if (arrival > 0) for (int k = 1; k <= 3; ++k)
+            drawGlow({ n.x, n.y - (25 + k * 16.0f) * fl }, 6.0f - k,
+                Color{ eng.r, eng.g, eng.b, (unsigned char)((95 - k * 20) * arrival) });
     }
     EndBlendMode();
     Color tint = WHITE;

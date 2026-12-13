@@ -66,7 +66,7 @@ void Game::explode(Vector2 p, Color a, Color b, int n, float power) {
 }
 
 void Game::torpedoImpact(Vector2 p) {
-    parts.push_back({ p, { 0, 0 }, 0.18f, 0.18f, 34, Color{ 255, 245, 220, 255 }, FLASH });
+    parts.push_back({ p, { 0, 0 }, 0.18f, 0.18f, 34, Color{ 255, 245, 220, 255 }, PHOTON_FLASH, 0, 0, wlevel });
     parts.push_back({ p, { 0, 0 }, 0.38f, 0.38f, 30, Color{ 255, 110, 40, 255 }, FLASH });
     rings.push_back({ p, 0.32f, 0.32f, 30, Color{ 255, 140, 60, 255 } });
     for (int i = 0; i < 16; ++i) {
@@ -188,7 +188,14 @@ void Game::updateEnemies(float dt) {
         float target = e.state == FORMATION ? 0.0f
                      : (Vector2Length(v) > 0.01f ? atan2f(v.y, v.x) * RAD2DEG - 90.0f : e.angle);
         float diff = fmodf(target - e.angle + 540.0f, 360.0f) - 180.0f;
-        e.angle += diff * std::min(1.0f, dt * 12.0f);
+        float turn = diff * (1 - expf(-dt * 12));
+        e.angle += turn;
+        float targetBank = dt > 0 ? Clamp(turn / (dt * 250), -1, 1) : 0;
+        if (e.state == FORMATION || e.state == HOMING) targetBank *= 0.35f;
+        e.bank += (targetBank - e.bank) * (1 - expf(-dt * 6));
+        float activity = e.state == DIVING ? 1.8f : e.state == ENTERING ? 1.25f : 1.0f;
+        e.motionRate += (activity - e.motionRate) * (1 - expf(-dt * 4));
+        if (e.state != WAITING && e.state != DEAD) e.motionT += dt * e.motionRate;
     }
 
     // Dive scheduler

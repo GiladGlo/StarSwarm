@@ -4,9 +4,14 @@ Arcade shooter (renders at native resolution — resizable window, fullscreen, s
 
 ## Source layout
 
+For a focused task map, graphics boundaries and repeatable checks, see
+[`docs/development.md`](../docs/development.md). Checkout-specific guidance and
+established Preview preferences are in [`AGENTS.md`](../AGENTS.md).
+
 | File | What's in it |
 |---|---|
 | `main.cpp` | entry point: platform glue (Android lifecycle, GPU hints), the startup loader and asset cache, the main loop |
+| `selftest.h`, `selftest.cpp` | optional screenshot fixtures, scripted input and frame profiling, isolated from the normal loop |
 | `game.h` | `struct Game` (all game state, short accessors, declarations) plus the shared types, constants and helpers |
 | `game_audio.cpp` | sound effects, title music, in-game music |
 | `game_stage.cpp` | new game, stage flow, waves and entry paths |
